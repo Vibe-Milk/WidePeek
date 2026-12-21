@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Win32;
 using WidePeek.Models;
 using WidePeek.Services;
 
@@ -93,6 +94,7 @@ public sealed class MainForm : Form
             Interval = 3000
         };
         _valorantTimer.Tick += OnValorantTimerTick;
+        SystemEvents.DisplaySettingsChanged += OnSystemDisplaySettingsChanged;
         UpdateValorantWatcher();
 
         // Top bar
@@ -908,7 +910,22 @@ public sealed class MainForm : Form
         Show();
         WindowState = FormWindowState.Normal;
         Activate();
-        RefreshSelectedMonitor();
+        LoadMonitors();
+    }
+
+    private void OnSystemDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+
+        try
+        {
+            BeginInvoke(LoadMonitors);
+        }
+        catch
+        {
+            // Ignore if form is closing.
+        }
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -934,6 +951,7 @@ public sealed class MainForm : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        SystemEvents.DisplaySettingsChanged -= OnSystemDisplaySettingsChanged;
         _valorantTimer.Stop();
         _valorantTimer.Dispose();
         _notifyIcon.Visible = false;
