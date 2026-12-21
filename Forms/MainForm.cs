@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using WidePeek.Models;
 using WidePeek.Services;
 
@@ -16,31 +17,48 @@ public sealed class MainForm : Form
     private static readonly Color TextPrimary = Color.FromArgb(245, 247, 252);
     private static readonly Color TextMuted = Color.FromArgb(186, 194, 214);
     private static readonly Color AccentColor = Color.FromArgb(120, 188, 255);
+    private static readonly Color RevertBg = Color.FromArgb(218, 92, 78);
+    private static readonly Color RevertHover = Color.FromArgb(236, 110, 96);
+    private static readonly Color StretchedStatusColor = Color.FromArgb(255, 198, 112);
 
     private readonly AppConfig _config;
+    private StretchState _stretchState;
     private readonly ComboBox _monitorCombo;
     private readonly Label _currentStatusLabel;
     private readonly FlowLayoutPanel _presetsPanel;
+    private readonly CheckBox _trueStretchedCheckBox;
     private readonly CheckBox _confirmCheckBox;
     private readonly CheckBox _autoCloseCheckBox;
+    private readonly CheckBox _minimizeToTrayCheckBox;
+    private readonly CheckBox _autoRevertValorantCheckBox;
+    private readonly CheckBox _autoApplyValorantCheckBox;
+    private readonly CheckBox _notificationsCheckBox;
+    private readonly Button _revertButton;
     private readonly Button _addPresetButton;
     private readonly ToolTip _toolTip;
+    private readonly NotifyIcon _notifyIcon;
+    private readonly ContextMenuStrip _trayMenu;
+    private readonly System.Windows.Forms.Timer _valorantTimer;
 
     private List<MonitorInfo> _monitors = [];
     private MonitorInfo? _selectedMonitor;
     private Dictionary<string, DisplayModeInfo> _supportedByKey = new(StringComparer.OrdinalIgnoreCase);
     private List<DisplayModeInfo> _supportedModes = [];
     private bool _suppressMonitorEvent;
+    private bool _allowExit;
+    private bool _shownTrayHint;
+    private bool _wasValorantRunning;
 
     public MainForm()
     {
         _config = ConfigService.Load();
+        _stretchState = StateService.Load();
 
         Text = "WidePeek";
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(560, 456);
+        ClientSize = new Size(560, 592);
         BackColor = BgColor;
         ForeColor = TextPrimary;
         Font = new Font("Segoe UI", 10f, FontStyle.Regular);
@@ -51,6 +69,30 @@ public sealed class MainForm : Form
             InitialDelay = 250,
             ReshowDelay = 100
         };
+
+        _trayMenu = new ContextMenuStrip();
+        _trayMenu.Opening += (_, _) => RebuildTrayMenu();
+
+        _notifyIcon = new NotifyIcon
+        {
+            Icon = SystemIcons.Application,
+            Text = "WidePeek",
+            ContextMenuStrip = _trayMenu,
+            Visible = true
+        };
+        _notifyIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                RestoreFromTray();
+        };
+        _notifyIcon.DoubleClick += (_, _) => RestoreFromTray();
+
+        _valorantTimer = new System.Windows.Forms.Timer
+        {
+            Interval = 3000
+        };
+        _valorantTimer.Tick += OnValorantTimerTick;
+        UpdateValorantWatcher();
 
         // Top bar
         var topPanel = new Panel
@@ -87,29 +129,98 @@ public sealed class MainForm : Form
         {
             Text = "Current: --",
             Location = new Point(18, 48),
-            Size = new Size(524, 24),
+            Size = new Size(416, 24),
             ForeColor = AccentColor,
-            Font = new Font("Segoe UI", 10.5f, FontStyle.Bold)
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+            AutoEllipsis = true
         };
 
-        topPanel.Controls.AddRange([monitorLabel, _monitorCombo, _currentStatusLabel]);
+        _revertButton = new Button
+        {
+            Text = "Revert",
+            Location = new Point(442, 44),
+            Size = new Size(100, 30),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = DisabledBg,
+            ForeColor = Color.FromArgb(164, 172, 192),
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+            Cursor = Cursors.No
+        };
+        _revertButton.FlatAppearance.BorderColor = Color.FromArgb(74, 82, 102);
+        _revertButton.Click += (_, _) =>
+        {
+            if (_stretchState.IsStretched)
+                RevertTrueStretched();
+        };
+
+        topPanel.Controls.AddRange([monitorLabel, _monitorCombo, _currentStatusLabel, _revertButton]);
 
         // Bottom bar
         var bottomPanel = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = 72,
+            Height = 194,
             BackColor = SurfaceColor
+        };
+
+        _trueStretchedCheckBox = new CheckBox
+        {
+            Text = "Enable True Stretched (disable monitor detection)",
+            Checked = _config.EnableTrueStretched,
+            Location = new Point(18, 10),
+            Size = new Size(368, 24),
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        _trueStretchedCheckBox.CheckedChanged += (_, _) =>
+        {
+            _config.EnableTrueStretched = _trueStretchedCheckBox.Checked;
+            ConfigService.Save(_config);
+        };
+
+        _autoRevertValorantCheckBox = new CheckBox
+        {
+            Text = "Auto-revert when Valorant exits",
+            Checked = _config.AutoRevertOnValorantExit,
+            Location = new Point(18, 37),
+            Size = new Size(320, 24),
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9.5f),
+            Cursor = Cursors.Hand
+        };
+        _autoRevertValorantCheckBox.CheckedChanged += (_, _) =>
+        {
+            _config.AutoRevertOnValorantExit = _autoRevertValorantCheckBox.Checked;
+            ConfigService.Save(_config);
+            UpdateValorantWatcher();
+        };
+
+        _autoApplyValorantCheckBox = new CheckBox
+        {
+            Text = "Auto-apply last preset on Valorant launch",
+            Checked = _config.AutoApplyOnValorantLaunch,
+            Location = new Point(18, 64),
+            Size = new Size(340, 24),
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9.5f),
+            Cursor = Cursors.Hand
+        };
+        _autoApplyValorantCheckBox.CheckedChanged += (_, _) =>
+        {
+            _config.AutoApplyOnValorantLaunch = _autoApplyValorantCheckBox.Checked;
+            ConfigService.Save(_config);
+            UpdateValorantWatcher();
         };
 
         _confirmCheckBox = new CheckBox
         {
             Text = "Confirm before switching (Yes/No)",
             Checked = _config.ConfirmBeforeSwitch,
-            Location = new Point(18, 11),
+            Location = new Point(18, 91),
             Size = new Size(320, 24),
             ForeColor = TextPrimary,
-            Font = new Font("Segoe UI", 9.6f),
+            Font = new Font("Segoe UI", 9.5f),
             Cursor = Cursors.Hand
         };
         _confirmCheckBox.CheckedChanged += (_, _) =>
@@ -122,10 +233,10 @@ public sealed class MainForm : Form
         {
             Text = "Auto-close after switching",
             Checked = _config.AutoCloseAfterSwitch,
-            Location = new Point(18, 38),
+            Location = new Point(18, 118),
             Size = new Size(320, 24),
             ForeColor = TextPrimary,
-            Font = new Font("Segoe UI", 9.6f),
+            Font = new Font("Segoe UI", 9.5f),
             Cursor = Cursors.Hand
         };
         _autoCloseCheckBox.CheckedChanged += (_, _) =>
@@ -134,10 +245,42 @@ public sealed class MainForm : Form
             ConfigService.Save(_config);
         };
 
+        _minimizeToTrayCheckBox = new CheckBox
+        {
+            Text = "Minimize to tray on close",
+            Checked = _config.MinimizeToTrayOnClose,
+            Location = new Point(18, 145),
+            Size = new Size(220, 24),
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9.5f),
+            Cursor = Cursors.Hand
+        };
+        _minimizeToTrayCheckBox.CheckedChanged += (_, _) =>
+        {
+            _config.MinimizeToTrayOnClose = _minimizeToTrayCheckBox.Checked;
+            ConfigService.Save(_config);
+        };
+
+        _notificationsCheckBox = new CheckBox
+        {
+            Text = "Show tray notifications",
+            Checked = _config.ShowNotifications,
+            Location = new Point(242, 145),
+            Size = new Size(200, 24),
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9.5f),
+            Cursor = Cursors.Hand
+        };
+        _notificationsCheckBox.CheckedChanged += (_, _) =>
+        {
+            _config.ShowNotifications = _notificationsCheckBox.Checked;
+            ConfigService.Save(_config);
+        };
+
         _addPresetButton = new Button
         {
             Text = "+ Pin Custom",
-            Location = new Point(394, 18),
+            Location = new Point(394, 74),
             Size = new Size(148, 36),
             FlatStyle = FlatStyle.Flat,
             BackColor = ButtonBg,
@@ -149,7 +292,16 @@ public sealed class MainForm : Form
         _addPresetButton.FlatAppearance.MouseOverBackColor = ButtonHover;
         _addPresetButton.Click += OnAddPresetClicked;
 
-        bottomPanel.Controls.AddRange([_confirmCheckBox, _autoCloseCheckBox, _addPresetButton]);
+        bottomPanel.Controls.AddRange([
+            _trueStretchedCheckBox,
+            _autoRevertValorantCheckBox,
+            _autoApplyValorantCheckBox,
+            _confirmCheckBox,
+            _autoCloseCheckBox,
+            _minimizeToTrayCheckBox,
+            _notificationsCheckBox,
+            _addPresetButton
+        ]);
 
         // Main preset area
         _presetsPanel = new FlowLayoutPanel
@@ -226,12 +378,45 @@ public sealed class MainForm : Form
 
         var current = DisplayService.GetCurrentMode(_selectedMonitor.DeviceName);
         _selectedMonitor = _selectedMonitor with { CurrentMode = current };
-        _currentStatusLabel.Text = $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz";
+        UpdateStatusAndRevertUi(current);
 
         _supportedModes = DisplayService.GetSupportedModesWithMaxHz(_selectedMonitor.DeviceName);
         _supportedByKey = _supportedModes.ToDictionary(m => m.ResolutionKey, StringComparer.OrdinalIgnoreCase);
 
         RenderPresetGroups(current);
+    }
+
+    private void UpdateStatusAndRevertUi(DisplayModeInfo current)
+    {
+        if (_stretchState.IsStretched)
+        {
+            _currentStatusLabel.ForeColor = StretchedStatusColor;
+            _currentStatusLabel.Text =
+                $"True Stretched active (Original: {_stretchState.OriginalWidth}x{_stretchState.OriginalHeight} @ {_stretchState.OriginalRefreshRate}Hz)";
+
+            _revertButton.Cursor = Cursors.Hand;
+            _revertButton.BackColor = RevertBg;
+            _revertButton.ForeColor = Color.White;
+            _revertButton.FlatAppearance.BorderColor = Color.FromArgb(255, 160, 148);
+            _revertButton.FlatAppearance.MouseOverBackColor = RevertHover;
+            _revertButton.FlatAppearance.MouseDownBackColor = RevertBg;
+            _toolTip.SetToolTip(
+                _revertButton,
+                $"Re-enable monitor and restore {_stretchState.OriginalWidth}x{_stretchState.OriginalHeight} @ {_stretchState.OriginalRefreshRate}Hz");
+        }
+        else
+        {
+            _currentStatusLabel.ForeColor = AccentColor;
+            _currentStatusLabel.Text = $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz";
+
+            _revertButton.Cursor = Cursors.No;
+            _revertButton.BackColor = DisabledBg;
+            _revertButton.ForeColor = Color.FromArgb(164, 172, 192);
+            _revertButton.FlatAppearance.BorderColor = Color.FromArgb(74, 82, 102);
+            _revertButton.FlatAppearance.MouseOverBackColor = DisabledBg;
+            _revertButton.FlatAppearance.MouseDownBackColor = DisabledBg;
+            _toolTip.SetToolTip(_revertButton, "No active True Stretched session to revert.");
+        }
     }
 
     private void RenderPresetGroups(DisplayModeInfo currentMode)
@@ -242,9 +427,10 @@ public sealed class MainForm : Form
         // Built-in grouped presets
         foreach (var group in DisplayService.DefaultPresets.GroupBy(p => p.Group))
         {
+            bool isNativeGroup = string.Equals(group.Key, "Native", StringComparison.OrdinalIgnoreCase);
             var section = CreateGroupSection(
                 group.Key,
-                group.Select(p => (p.Width, p.Height, IsCustom: false)),
+                group.Select(p => (p.Width, p.Height, IsCustom: false, IsNative: isNativeGroup)),
                 currentMode);
             _presetsPanel.Controls.Add(section);
         }
@@ -254,7 +440,7 @@ public sealed class MainForm : Form
         {
             var customSection = CreateGroupSection(
                 "Pinned Custom (right-click to unpin)",
-                _config.CustomPresets.Select(p => (p.Width, p.Height, IsCustom: true)),
+                _config.CustomPresets.Select(p => (p.Width, p.Height, IsCustom: true, IsNative: false)),
                 currentMode);
             _presetsPanel.Controls.Add(customSection);
         }
@@ -264,7 +450,7 @@ public sealed class MainForm : Form
 
     private Control CreateGroupSection(
         string title,
-        IEnumerable<(int Width, int Height, bool IsCustom)> presets,
+        IEnumerable<(int Width, int Height, bool IsCustom, bool IsNative)> presets,
         DisplayModeInfo currentMode)
     {
         var container = new FlowLayoutPanel
@@ -294,7 +480,7 @@ public sealed class MainForm : Form
             Margin = new Padding(0)
         };
 
-        foreach (var (width, height, isCustom) in presets)
+        foreach (var (width, height, isCustom, isNative) in presets)
         {
             string key = $"{width}x{height}";
             bool isSupported = _supportedByKey.TryGetValue(key, out var bestMode);
@@ -320,7 +506,7 @@ public sealed class MainForm : Form
                 btn.FlatAppearance.BorderColor = isActive ? Color.FromArgb(148, 202, 255) : BorderColor;
                 btn.FlatAppearance.BorderSize = isActive ? 2 : 1;
                 btn.FlatAppearance.MouseOverBackColor = isActive ? ActiveBg : ButtonHover;
-                btn.Click += (_, _) => ApplyResolution(bestMode);
+                btn.Click += (_, _) => ApplyResolution(bestMode, isNative);
 
                 _toolTip.SetToolTip(
                     btn,
@@ -364,21 +550,79 @@ public sealed class MainForm : Form
         return container;
     }
 
-    private void ApplyResolution(DisplayModeInfo mode)
+    private void ApplyResolution(DisplayModeInfo mode, bool isNativePreset, bool skipConfirm = false)
     {
         if (_selectedMonitor is null)
             return;
 
-        if (_config.ConfirmBeforeSwitch)
+        bool useTrueStretched = _config.EnableTrueStretched && !isNativePreset;
+
+        if (_config.ConfirmBeforeSwitch && !skipConfirm)
         {
+            string prompt = useTrueStretched
+                ? $"Enable True Stretched and switch {_selectedMonitor.DisplayName} to {mode.Width}x{mode.Height} @ {mode.RefreshRate}Hz?\n\nThis will temporarily disable the monitor PnP device via pnputil."
+                : $"Switch {_selectedMonitor.DisplayName} to {mode.Width}x{mode.Height} @ {mode.RefreshRate}Hz?";
+
             var confirm = MessageBox.Show(
-                $"Switch {_selectedMonitor.DisplayName} to {mode.Width}x{mode.Height} @ {mode.RefreshRate}Hz?",
+                prompt,
                 "WidePeek - Confirm Resolution Change",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
 
             if (confirm != DialogResult.Yes)
                 return;
+        }
+
+        if (useTrueStretched)
+        {
+            string? instanceId = _stretchState.IsStretched && !string.IsNullOrWhiteSpace(_stretchState.PnPInstanceId)
+                ? _stretchState.PnPInstanceId
+                : MonitorDeviceService.ResolveInstanceId(_selectedMonitor.DeviceId);
+
+            if (string.IsNullOrWhiteSpace(instanceId))
+            {
+                MessageBox.Show(
+                    "Could not detect the Windows PnP Instance ID for this monitor.\nResolution was not changed.",
+                    "WidePeek - True Stretched Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+
+            // Never overwrite original backup values if already stretched.
+            bool justCreatedState = false;
+            if (!_stretchState.IsStretched)
+            {
+                var current = DisplayService.GetCurrentMode(_selectedMonitor.DeviceName);
+                _stretchState = new StretchState
+                {
+                    IsStretched = true,
+                    DeviceName = _selectedMonitor.DeviceName,
+                    PnPInstanceId = instanceId,
+                    OriginalWidth = current.Width,
+                    OriginalHeight = current.Height,
+                    OriginalRefreshRate = current.RefreshRate
+                };
+                StateService.Save(_stretchState);
+                justCreatedState = true;
+            }
+
+            var disableResult = MonitorDeviceService.DisableDevice(instanceId);
+            if (!disableResult.Success)
+            {
+                MessageBox.Show(
+                    disableResult.Message,
+                    "WidePeek - pnputil Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                if (justCreatedState)
+                {
+                    _stretchState = new StretchState();
+                    StateService.Clear();
+                }
+                RefreshSelectedMonitor();
+                return;
+            }
         }
 
         var result = DisplayService.ApplyMode(
@@ -394,16 +638,149 @@ public sealed class MainForm : Form
                 "WidePeek - Failed to Change Resolution",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
+            RefreshSelectedMonitor();
             return;
         }
 
-        if (_config.AutoCloseAfterSwitch)
+        if (!isNativePreset)
+        {
+            _config.LastStretchedResolution = mode.ResolutionKey;
+            ConfigService.Save(_config);
+        }
+
+        if (_config.AutoCloseAfterSwitch && !useTrueStretched && !skipConfirm)
         {
             Close();
             return;
         }
 
+        UpdateValorantWatcher();
         RefreshSelectedMonitor();
+    }
+
+    private void RevertTrueStretched()
+    {
+        if (!_stretchState.IsStretched)
+            return;
+
+        if (!string.IsNullOrWhiteSpace(_stretchState.PnPInstanceId))
+        {
+            var enableResult = MonitorDeviceService.EnableDevice(_stretchState.PnPInstanceId);
+            if (!enableResult.Success)
+            {
+                MessageBox.Show(
+                    enableResult.Message,
+                    "WidePeek - Failed to Re-enable Monitor",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+        }
+
+        if (_stretchState.OriginalWidth > 0 && _stretchState.OriginalHeight > 0 && _stretchState.OriginalRefreshRate > 0)
+        {
+            var restoreResult = DisplayService.ApplyMode(
+                _stretchState.DeviceName,
+                _stretchState.OriginalWidth,
+                _stretchState.OriginalHeight,
+                _stretchState.OriginalRefreshRate);
+
+            if (!restoreResult.Success)
+            {
+                MessageBox.Show(
+                    restoreResult.Message,
+                    "WidePeek - Monitor Re-enabled, Restore Warning",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+        }
+
+        _stretchState = new StretchState();
+        StateService.Clear();
+        UpdateValorantWatcher();
+        RefreshSelectedMonitor();
+    }
+
+    private void UpdateValorantWatcher()
+    {
+        bool watchExit = _config.AutoRevertOnValorantExit && _stretchState.IsStretched;
+        bool watchLaunch = _config.AutoApplyOnValorantLaunch &&
+                           !_stretchState.IsStretched &&
+                           !string.IsNullOrWhiteSpace(_config.LastStretchedResolution);
+
+        if (watchExit || watchLaunch)
+        {
+            if (!_valorantTimer.Enabled)
+            {
+                _wasValorantRunning = IsValorantRunning();
+                _valorantTimer.Start();
+            }
+        }
+        else
+        {
+            _valorantTimer.Stop();
+            _wasValorantRunning = false;
+        }
+    }
+
+    private void OnValorantTimerTick(object? sender, EventArgs e)
+    {
+        bool isRunning = IsValorantRunning();
+
+        if (!_wasValorantRunning && isRunning)
+        {
+            _wasValorantRunning = true;
+
+            if (_config.AutoApplyOnValorantLaunch &&
+                !_stretchState.IsStretched &&
+                !string.IsNullOrWhiteSpace(_config.LastStretchedResolution) &&
+                _supportedByKey.TryGetValue(_config.LastStretchedResolution, out var targetMode))
+            {
+                ApplyResolution(targetMode, isNativePreset: false, skipConfirm: true);
+
+                if (_config.ShowNotifications)
+                {
+                    _notifyIcon.ShowBalloonTip(
+                        2500,
+                        "WidePeek",
+                        $"Valorant launched — applied {targetMode.DisplayLabel}.",
+                        ToolTipIcon.Info);
+                }
+            }
+            return;
+        }
+
+        if (_wasValorantRunning && !isRunning)
+        {
+            _wasValorantRunning = false;
+
+            if (_config.AutoRevertOnValorantExit && _stretchState.IsStretched)
+            {
+                RevertTrueStretched();
+
+                if (_config.ShowNotifications)
+                {
+                    _notifyIcon.ShowBalloonTip(
+                        2500,
+                        "WidePeek",
+                        "Valorant exited — restored your original resolution.",
+                        ToolTipIcon.Info);
+                }
+            }
+            else
+            {
+                UpdateValorantWatcher();
+            }
+        }
+    }
+
+    private static bool IsValorantRunning()
+    {
+        var processes = Process.GetProcessesByName("VALORANT-Win64-Shipping");
+        bool running = processes.Length > 0;
+        foreach (var p in processes)
+            p.Dispose();
+        return running;
     }
 
     private void OnAddPresetClicked(object? sender, EventArgs e)
@@ -424,5 +801,103 @@ public sealed class MainForm : Form
             ConfigService.Save(_config);
             RefreshSelectedMonitor();
         }
+    }
+
+    private void RebuildTrayMenu()
+    {
+        _trayMenu.Items.Clear();
+
+        if (_selectedMonitor is not null)
+        {
+            var current = DisplayService.GetCurrentMode(_selectedMonitor.DeviceName);
+            var addedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var preset in DisplayService.DefaultPresets)
+            {
+                bool isNative = string.Equals(preset.Group, "Native", StringComparison.OrdinalIgnoreCase);
+                AddTrayPresetItem(preset.Key, isNative, current, addedKeys);
+            }
+
+            foreach (var custom in _config.CustomPresets)
+            {
+                AddTrayPresetItem(custom.Key, isNative: false, current, addedKeys);
+            }
+
+            if (addedKeys.Count > 0)
+                _trayMenu.Items.Add(new ToolStripSeparator());
+        }
+
+        var revertItem = new ToolStripMenuItem("Revert")
+        {
+            Enabled = _stretchState.IsStretched
+        };
+        revertItem.Click += (_, _) => RevertTrueStretched();
+        _trayMenu.Items.Add(revertItem);
+
+        _trayMenu.Items.Add(new ToolStripSeparator());
+
+        var exitItem = new ToolStripMenuItem("Exit");
+        exitItem.Click += (_, _) =>
+        {
+            _allowExit = true;
+            Close();
+        };
+        _trayMenu.Items.Add(exitItem);
+    }
+
+    private void AddTrayPresetItem(
+        string key,
+        bool isNative,
+        DisplayModeInfo current,
+        HashSet<string> addedKeys)
+    {
+        if (!_supportedByKey.TryGetValue(key, out var mode) || !addedKeys.Add(key))
+            return;
+
+        var item = new ToolStripMenuItem(mode.DisplayLabel)
+        {
+            Checked = current.Width == mode.Width && current.Height == mode.Height
+        };
+        item.Click += (_, _) => ApplyResolution(mode, isNative);
+        _trayMenu.Items.Add(item);
+    }
+
+    private void RestoreFromTray()
+    {
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+        RefreshSelectedMonitor();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing && !_allowExit && _config.MinimizeToTrayOnClose)
+        {
+            e.Cancel = true;
+            Hide();
+            if (!_shownTrayHint && _config.ShowNotifications)
+            {
+                _shownTrayHint = true;
+                _notifyIcon.ShowBalloonTip(
+                    2000,
+                    "WidePeek",
+                    "WidePeek is running in the system tray. Right-click the icon to switch resolutions or exit.",
+                    ToolTipIcon.Info);
+            }
+            return;
+        }
+
+        base.OnFormClosing(e);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _valorantTimer.Stop();
+        _valorantTimer.Dispose();
+        _notifyIcon.Visible = false;
+        _notifyIcon.Dispose();
+        _trayMenu.Dispose();
+        base.OnFormClosed(e);
     }
 }

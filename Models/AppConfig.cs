@@ -6,7 +6,19 @@ public sealed class AppConfig
 
     public bool ConfirmBeforeSwitch { get; set; } = true;
 
+    public bool EnableTrueStretched { get; set; } = false;
+
+    public bool MinimizeToTrayOnClose { get; set; } = false;
+
+    public bool AutoRevertOnValorantExit { get; set; } = false;
+
+    public bool AutoApplyOnValorantLaunch { get; set; } = false;
+
+    public bool ShowNotifications { get; set; } = true;
+
     public string? LastMonitorDevice { get; set; }
+
+    public string? LastStretchedResolution { get; set; }
 
     public List<CustomPresetItem> CustomPresets { get; set; } = [];
 }

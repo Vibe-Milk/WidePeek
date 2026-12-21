@@ -13,7 +13,8 @@ public sealed record MonitorInfo(
     string DeviceName,
     string FriendlyName,
     bool IsPrimary,
-    DisplayModeInfo CurrentMode)
+    DisplayModeInfo CurrentMode,
+    string? DeviceId = null)
 {
     public string DisplayName => IsPrimary
         ? $"{FriendlyName} (Primary)"

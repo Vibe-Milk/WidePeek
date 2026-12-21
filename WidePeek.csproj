@@ -9,7 +9,8 @@
     <AssemblyName>WidePeek</AssemblyName>
     <RootNamespace>WidePeek</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.0</Version>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Version>2.0.0</Version>
     <Product>WidePeek</Product>
     <Description>Quickly switch FPS display resolutions (Valorant / CS2) with automatic Max Hz detection.</Description>
   </PropertyGroup>

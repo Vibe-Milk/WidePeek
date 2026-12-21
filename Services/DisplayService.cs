@@ -54,10 +54,10 @@ public static class DisplayService
             if ((adapter.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0)
             {
                 bool isPrimary = (adapter.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0;
-                string friendlyName = GetFriendlyMonitorName(adapter.DeviceName, adapter.DeviceString);
+                var (friendlyName, deviceId) = GetMonitorDetails(adapter.DeviceName, adapter.DeviceString);
                 var current = GetCurrentMode(adapter.DeviceName);
 
-                monitors.Add(new MonitorInfo(adapter.DeviceName, friendlyName, isPrimary, current));
+                monitors.Add(new MonitorInfo(adapter.DeviceName, friendlyName, isPrimary, current, deviceId));
             }
 
             adapter = CreateDisplayDevice();
@@ -168,18 +168,27 @@ public static class DisplayService
         _ => $"Failed to switch to {width}x{height} @ {hz}Hz (error code: {code})."
     };
 
-    private static string GetFriendlyMonitorName(string deviceName, string fallbackAdapterName)
+    private static (string FriendlyName, string? DeviceId) GetMonitorDetails(string deviceName, string fallbackAdapterName)
     {
         var monitorDev = CreateDisplayDevice();
+        // EDD_GET_DEVICE_INTERFACE_NAME (0x1) gives the exact PnP interface ID when available.
+        if (EnumDisplayDevices(deviceName, 0, ref monitorDev, 1) &&
+            !string.IsNullOrWhiteSpace(monitorDev.DeviceString))
+        {
+            return (monitorDev.DeviceString.Trim(), string.IsNullOrWhiteSpace(monitorDev.DeviceID) ? null : monitorDev.DeviceID.Trim());
+        }
+
+        monitorDev = CreateDisplayDevice();
         if (EnumDisplayDevices(deviceName, 0, ref monitorDev, 0) &&
             !string.IsNullOrWhiteSpace(monitorDev.DeviceString))
         {
-            return monitorDev.DeviceString.Trim();
+            return (monitorDev.DeviceString.Trim(), string.IsNullOrWhiteSpace(monitorDev.DeviceID) ? null : monitorDev.DeviceID.Trim());
         }
 
-        return string.IsNullOrWhiteSpace(fallbackAdapterName)
+        string fallback = string.IsNullOrWhiteSpace(fallbackAdapterName)
             ? deviceName
             : fallbackAdapterName.Trim();
+        return (fallback, null);
     }
 
     private static DISPLAY_DEVICE CreateDisplayDevice() => new()

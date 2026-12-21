@@ -9,5 +9,6 @@ publish/
 .vscode/
 .idea/
 
-## Local runtime config
+## Local runtime config & state
 config.json
+state.json
