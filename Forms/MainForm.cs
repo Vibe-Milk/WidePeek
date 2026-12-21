@@ -34,6 +34,7 @@ public sealed class MainForm : Form
     private readonly CheckBox _autoRevertValorantCheckBox;
     private readonly CheckBox _autoApplyValorantCheckBox;
     private readonly CheckBox _notificationsCheckBox;
+    private readonly Button _maxHzButton;
     private readonly Button _revertButton;
     private readonly Button _addPresetButton;
     private readonly ToolTip _toolTip;
@@ -132,17 +133,31 @@ public sealed class MainForm : Form
         {
             Text = "Current: --",
             Location = new Point(18, 48),
-            Size = new Size(416, 24),
+            Size = new Size(340, 24),
             ForeColor = AccentColor,
             Font = new Font("Segoe UI", 10f, FontStyle.Bold),
             AutoEllipsis = true
         };
 
+        _maxHzButton = new Button
+        {
+            Text = "Max Hz",
+            Location = new Point(366, 44),
+            Size = new Size(82, 30),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = DisabledBg,
+            ForeColor = Color.FromArgb(164, 172, 192),
+            Font = new Font("Segoe UI", 9.2f, FontStyle.Bold),
+            Cursor = Cursors.No
+        };
+        _maxHzButton.FlatAppearance.BorderColor = Color.FromArgb(74, 82, 102);
+        _maxHzButton.Click += (_, _) => ApplyCurrentResolutionMaxHz();
+
         _revertButton = new Button
         {
             Text = "Revert",
-            Location = new Point(442, 44),
-            Size = new Size(100, 30),
+            Location = new Point(454, 44),
+            Size = new Size(88, 30),
             FlatStyle = FlatStyle.Flat,
             BackColor = DisabledBg,
             ForeColor = Color.FromArgb(164, 172, 192),
@@ -156,7 +171,7 @@ public sealed class MainForm : Form
                 RevertTrueStretched();
         };
 
-        topPanel.Controls.AddRange([monitorLabel, _monitorCombo, _currentStatusLabel, _revertButton]);
+        topPanel.Controls.AddRange([monitorLabel, _monitorCombo, _currentStatusLabel, _maxHzButton, _revertButton]);
 
         // Bottom bar
         var bottomPanel = new Panel
@@ -387,11 +402,37 @@ public sealed class MainForm : Form
 
     private void UpdateStatusAndRevertUi(DisplayModeInfo current)
     {
+        bool belowMaxHz = _supportedByKey.TryGetValue(current.ResolutionKey, out var maxMode) &&
+                          current.RefreshRate > 0 &&
+                          current.RefreshRate < maxMode.RefreshRate;
+
+        if (belowMaxHz && maxMode is not null)
+        {
+            _maxHzButton.Cursor = Cursors.Hand;
+            _maxHzButton.BackColor = ActiveBg;
+            _maxHzButton.ForeColor = Color.White;
+            _maxHzButton.FlatAppearance.BorderColor = Color.FromArgb(148, 202, 255);
+            _maxHzButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(72, 152, 250);
+            _maxHzButton.FlatAppearance.MouseDownBackColor = ActiveBg;
+            _toolTip.SetToolTip(_maxHzButton, $"Force current resolution to {maxMode.RefreshRate}Hz");
+        }
+        else
+        {
+            _maxHzButton.Cursor = Cursors.No;
+            _maxHzButton.BackColor = DisabledBg;
+            _maxHzButton.ForeColor = Color.FromArgb(164, 172, 192);
+            _maxHzButton.FlatAppearance.BorderColor = Color.FromArgb(74, 82, 102);
+            _maxHzButton.FlatAppearance.MouseOverBackColor = DisabledBg;
+            _maxHzButton.FlatAppearance.MouseDownBackColor = DisabledBg;
+            _toolTip.SetToolTip(_maxHzButton, "Already running at Max Hz for this resolution.");
+        }
+
         if (_stretchState.IsStretched)
         {
             _currentStatusLabel.ForeColor = StretchedStatusColor;
-            _currentStatusLabel.Text =
-                $"True Stretched active (Original: {_stretchState.OriginalWidth}x{_stretchState.OriginalHeight} @ {_stretchState.OriginalRefreshRate}Hz)";
+            _currentStatusLabel.Text = belowMaxHz && maxMode is not null
+                ? $"Stretched @ {current.RefreshRate}Hz (Max: {maxMode.RefreshRate}Hz)"
+                : $"True Stretched (Original: {_stretchState.OriginalWidth}x{_stretchState.OriginalHeight} @ {_stretchState.OriginalRefreshRate}Hz)";
 
             _revertButton.Cursor = Cursors.Hand;
             _revertButton.BackColor = RevertBg;
@@ -405,13 +446,9 @@ public sealed class MainForm : Form
         }
         else
         {
-            bool belowMaxHz = _supportedByKey.TryGetValue(current.ResolutionKey, out var maxMode) &&
-                              current.RefreshRate > 0 &&
-                              current.RefreshRate < maxMode.RefreshRate;
-
             _currentStatusLabel.ForeColor = belowMaxHz ? StretchedStatusColor : AccentColor;
-            _currentStatusLabel.Text = belowMaxHz
-                ? $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz (Max: {maxMode!.RefreshRate}Hz)"
+            _currentStatusLabel.Text = belowMaxHz && maxMode is not null
+                ? $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz (Max: {maxMode.RefreshRate}Hz)"
                 : $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz";
 
             _revertButton.Cursor = Cursors.No;
@@ -422,6 +459,21 @@ public sealed class MainForm : Form
             _revertButton.FlatAppearance.MouseDownBackColor = DisabledBg;
             _toolTip.SetToolTip(_revertButton, "No active True Stretched session to revert.");
         }
+    }
+
+    private void ApplyCurrentResolutionMaxHz()
+    {
+        if (_selectedMonitor is null)
+            return;
+
+        var current = DisplayService.GetCurrentMode(_selectedMonitor.DeviceName);
+        if (!_supportedByKey.TryGetValue(current.ResolutionKey, out var maxMode) ||
+            current.RefreshRate >= maxMode.RefreshRate)
+        {
+            return;
+        }
+
+        ApplyResolution(maxMode, isNativePreset: true, skipConfirm: true);
     }
 
     private void RenderPresetGroups(DisplayModeInfo currentMode)
@@ -520,8 +572,10 @@ public sealed class MainForm : Form
                 _toolTip.SetToolTip(
                     btn,
                     isActive
-                        ? $"Active: {bestMode.DisplayLabel}"
-                        : $"Click to switch to {bestMode.DisplayLabel}");
+                        ? $"Active: {bestMode.DisplayLabel} (right-click for other Hz)"
+                        : $"Click for {bestMode.DisplayLabel} (right-click for other Hz)");
+
+                AttachPresetContextMenu(btn, width, height, bestMode.RefreshRate, isNative, isCustom, currentMode);
             }
             else
             {
@@ -536,20 +590,9 @@ public sealed class MainForm : Form
                 btn.FlatAppearance.MouseOverBackColor = DisabledBg;
                 btn.FlatAppearance.MouseDownBackColor = DisabledBg;
                 _toolTip.SetToolTip(btn, "Not created in NVIDIA/AMD");
-            }
 
-            if (isCustom)
-            {
-                var menu = new ContextMenuStrip();
-                var removeItem = new ToolStripMenuItem($"Unpin {key}");
-                removeItem.Click += (_, _) =>
-                {
-                    _config.CustomPresets.RemoveAll(p => p.Width == width && p.Height == height);
-                    ConfigService.Save(_config);
-                    RefreshSelectedMonitor();
-                };
-                menu.Items.Add(removeItem);
-                btn.ContextMenuStrip = menu;
+                if (isCustom)
+                    AttachUnpinOnlyMenu(btn, width, height, key);
             }
 
             row.Controls.Add(btn);
@@ -557,6 +600,69 @@ public sealed class MainForm : Form
 
         container.Controls.Add(row);
         return container;
+    }
+
+    private void AttachPresetContextMenu(
+        Button btn,
+        int width,
+        int height,
+        int maxHz,
+        bool isNative,
+        bool isCustom,
+        DisplayModeInfo currentMode)
+    {
+        var menu = new ContextMenuStrip();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            if (_selectedMonitor is not null)
+            {
+                var rates = DisplayService.GetSupportedRefreshRates(_selectedMonitor.DeviceName, width, height);
+                foreach (int hz in rates)
+                {
+                    string label = hz == maxHz ? $"{hz}Hz (Max)" : $"{hz}Hz";
+                    var hzItem = new ToolStripMenuItem(label)
+                    {
+                        Checked = currentMode.Width == width &&
+                                  currentMode.Height == height &&
+                                  currentMode.RefreshRate == hz
+                    };
+                    var chosenMode = new DisplayModeInfo(width, height, hz);
+                    hzItem.Click += (_, _) => ApplyResolution(chosenMode, isNative);
+                    menu.Items.Add(hzItem);
+                }
+            }
+
+            if (isCustom)
+            {
+                if (menu.Items.Count > 0)
+                    menu.Items.Add(new ToolStripSeparator());
+
+                var removeItem = new ToolStripMenuItem($"Unpin {width}x{height}");
+                removeItem.Click += (_, _) =>
+                {
+                    _config.CustomPresets.RemoveAll(p => p.Width == width && p.Height == height);
+                    ConfigService.Save(_config);
+                    RefreshSelectedMonitor();
+                };
+                menu.Items.Add(removeItem);
+            }
+        };
+        btn.ContextMenuStrip = menu;
+    }
+
+    private void AttachUnpinOnlyMenu(Button btn, int width, int height, string key)
+    {
+        var menu = new ContextMenuStrip();
+        var removeItem = new ToolStripMenuItem($"Unpin {key}");
+        removeItem.Click += (_, _) =>
+        {
+            _config.CustomPresets.RemoveAll(p => p.Width == width && p.Height == height);
+            ConfigService.Save(_config);
+            RefreshSelectedMonitor();
+        };
+        menu.Items.Add(removeItem);
+        btn.ContextMenuStrip = menu;
     }
 
     private void OnTrueStretchedCheckedChanged(object? sender, EventArgs e)

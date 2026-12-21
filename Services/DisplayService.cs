@@ -114,6 +114,28 @@ public static class DisplayService
             .ToList();
     }
 
+    /// <summary>
+    /// Returns all supported refresh rates (descending) for a specific resolution on the monitor.
+    /// </summary>
+    public static List<int> GetSupportedRefreshRates(string deviceName, int width, int height)
+    {
+        var rates = new HashSet<int>();
+        var devMode = CreateDevMode();
+
+        for (int modeIndex = 0; EnumDisplaySettings(deviceName, modeIndex, ref devMode); modeIndex++)
+        {
+            if ((int)devMode.dmPelsWidth == width &&
+                (int)devMode.dmPelsHeight == height &&
+                (int)devMode.dmBitsPerPel >= 32 &&
+                (int)devMode.dmDisplayFrequency > 0)
+            {
+                rates.Add((int)devMode.dmDisplayFrequency);
+            }
+        }
+
+        return rates.OrderByDescending(r => r).ToList();
+    }
+
     public static DisplayChangeResult ApplyMode(string deviceName, int width, int height, int refreshRate)
     {
         var devMode = CreateDevMode();
