@@ -377,11 +377,11 @@ public sealed class MainForm : Form
 
         var current = DisplayService.GetCurrentMode(_selectedMonitor.DeviceName);
         _selectedMonitor = _selectedMonitor with { CurrentMode = current };
-        UpdateStatusAndRevertUi(current);
 
         _supportedModes = DisplayService.GetSupportedModesWithMaxHz(_selectedMonitor.DeviceName);
         _supportedByKey = _supportedModes.ToDictionary(m => m.ResolutionKey, StringComparer.OrdinalIgnoreCase);
 
+        UpdateStatusAndRevertUi(current);
         RenderPresetGroups(current);
     }
 
@@ -405,8 +405,14 @@ public sealed class MainForm : Form
         }
         else
         {
-            _currentStatusLabel.ForeColor = AccentColor;
-            _currentStatusLabel.Text = $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz";
+            bool belowMaxHz = _supportedByKey.TryGetValue(current.ResolutionKey, out var maxMode) &&
+                              current.RefreshRate > 0 &&
+                              current.RefreshRate < maxMode.RefreshRate;
+
+            _currentStatusLabel.ForeColor = belowMaxHz ? StretchedStatusColor : AccentColor;
+            _currentStatusLabel.Text = belowMaxHz
+                ? $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz (Max: {maxMode!.RefreshRate}Hz)"
+                : $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz";
 
             _revertButton.Cursor = Cursors.No;
             _revertButton.BackColor = DisabledBg;
@@ -483,7 +489,11 @@ public sealed class MainForm : Form
         {
             string key = $"{width}x{height}";
             bool isSupported = _supportedByKey.TryGetValue(key, out var bestMode);
-            bool isActive = currentMode.Width == width && currentMode.Height == height;
+            bool isActive = isSupported &&
+                            bestMode is not null &&
+                            currentMode.Width == width &&
+                            currentMode.Height == height &&
+                            currentMode.RefreshRate == bestMode.RefreshRate;
 
             var btn = new Button
             {
@@ -899,7 +909,9 @@ public sealed class MainForm : Form
 
         var item = new ToolStripMenuItem(mode.DisplayLabel)
         {
-            Checked = current.Width == mode.Width && current.Height == mode.Height
+            Checked = current.Width == mode.Width &&
+                      current.Height == mode.Height &&
+                      current.RefreshRate == mode.RefreshRate
         };
         item.Click += (_, _) => ApplyResolution(mode, isNative);
         _trayMenu.Items.Add(item);
