@@ -20,6 +20,8 @@ public sealed class AppConfig
 
     public string? LastStretchedResolution { get; set; }
 
+    public int? PreferredRefreshRate { get; set; }
+
     public List<CustomPresetItem> CustomPresets { get; set; } = [];
 }
 

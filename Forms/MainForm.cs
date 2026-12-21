@@ -25,6 +25,7 @@ public sealed class MainForm : Form
     private readonly AppConfig _config;
     private StretchState _stretchState;
     private readonly ComboBox _monitorCombo;
+    private readonly ComboBox _hzCombo;
     private readonly Label _currentStatusLabel;
     private readonly FlowLayoutPanel _presetsPanel;
     private readonly CheckBox _trueStretchedCheckBox;
@@ -47,6 +48,7 @@ public sealed class MainForm : Form
     private Dictionary<string, DisplayModeInfo> _supportedByKey = new(StringComparer.OrdinalIgnoreCase);
     private List<DisplayModeInfo> _supportedModes = [];
     private bool _suppressMonitorEvent;
+    private bool _suppressHzEvent;
     private bool _suppressTrueStretchedEvent;
     private bool _allowExit;
     private bool _shownTrayHint;
@@ -111,7 +113,7 @@ public sealed class MainForm : Form
         {
             Text = "Display:",
             Location = new Point(18, 14),
-            Size = new Size(72, 26),
+            Size = new Size(62, 26),
             ForeColor = TextMuted,
             Font = new Font("Segoe UI", 10f, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleLeft
@@ -119,8 +121,8 @@ public sealed class MainForm : Form
 
         _monitorCombo = new ComboBox
         {
-            Location = new Point(94, 13),
-            Size = new Size(448, 28),
+            Location = new Point(82, 13),
+            Size = new Size(322, 28),
             DropDownStyle = ComboBoxStyle.DropDownList,
             BackColor = ButtonBg,
             ForeColor = TextPrimary,
@@ -128,6 +130,29 @@ public sealed class MainForm : Form
             FlatStyle = FlatStyle.Flat
         };
         _monitorCombo.SelectedIndexChanged += OnMonitorChanged;
+
+        var hzLabel = new Label
+        {
+            Text = "Hz:",
+            Location = new Point(412, 14),
+            Size = new Size(28, 26),
+            ForeColor = TextMuted,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+
+        _hzCombo = new ComboBox
+        {
+            Location = new Point(442, 13),
+            Size = new Size(100, 28),
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = ButtonBg,
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9.8f),
+            FlatStyle = FlatStyle.Flat
+        };
+        _hzCombo.SelectedIndexChanged += OnHzComboChanged;
+        _toolTip.SetToolTip(_hzCombo, "Choose Max (Auto) or lock a specific refresh rate (e.g. 144Hz)");
 
         _currentStatusLabel = new Label
         {
@@ -171,7 +196,7 @@ public sealed class MainForm : Form
                 RevertTrueStretched();
         };
 
-        topPanel.Controls.AddRange([monitorLabel, _monitorCombo, _currentStatusLabel, _maxHzButton, _revertButton]);
+        topPanel.Controls.AddRange([monitorLabel, _monitorCombo, hzLabel, _hzCombo, _currentStatusLabel, _maxHzButton, _revertButton]);
 
         // Bottom bar
         var bottomPanel = new Panel
@@ -396,8 +421,61 @@ public sealed class MainForm : Form
         _supportedModes = DisplayService.GetSupportedModesWithMaxHz(_selectedMonitor.DeviceName);
         _supportedByKey = _supportedModes.ToDictionary(m => m.ResolutionKey, StringComparer.OrdinalIgnoreCase);
 
+        PopulateHzCombo(current);
         UpdateStatusAndRevertUi(current);
         RenderPresetGroups(current);
+    }
+
+    private void PopulateHzCombo(DisplayModeInfo current)
+    {
+        if (_selectedMonitor is null)
+            return;
+
+        _suppressHzEvent = true;
+        _hzCombo.Items.Clear();
+        _hzCombo.Items.Add(new HzChoice(null, "Max (Auto)"));
+
+        var rates = DisplayService.GetSupportedRefreshRates(_selectedMonitor.DeviceName, current.Width, current.Height);
+        int selectedIndex = 0;
+        foreach (int hz in rates)
+        {
+            var choice = new HzChoice(hz, $"{hz}Hz");
+            int idx = _hzCombo.Items.Add(choice);
+            if (_config.PreferredRefreshRate == hz)
+                selectedIndex = idx;
+        }
+
+        _hzCombo.SelectedIndex = selectedIndex;
+        _suppressHzEvent = false;
+    }
+
+    private void OnHzComboChanged(object? sender, EventArgs e)
+    {
+        if (_suppressHzEvent || _selectedMonitor is null)
+            return;
+
+        if (_hzCombo.SelectedItem is not HzChoice choice)
+            return;
+
+        _config.PreferredRefreshRate = choice.Hz;
+        ConfigService.Save(_config);
+
+        var current = DisplayService.GetCurrentMode(_selectedMonitor.DeviceName);
+        int targetHz = choice.Hz ?? (_supportedByKey.TryGetValue(current.ResolutionKey, out var maxMode) ? maxMode.RefreshRate : current.RefreshRate);
+
+        if (targetHz > 0 && targetHz != current.RefreshRate)
+        {
+            ApplyResolution(new DisplayModeInfo(current.Width, current.Height, targetHz), isNativePreset: true, skipConfirm: true);
+        }
+        else
+        {
+            RefreshSelectedMonitor();
+        }
+    }
+
+    private sealed record HzChoice(int? Hz, string Label)
+    {
+        public override string ToString() => Label;
     }
 
     private void UpdateStatusAndRevertUi(DisplayModeInfo current)
@@ -466,10 +544,17 @@ public sealed class MainForm : Form
         if (_selectedMonitor is null)
             return;
 
+        if (_config.PreferredRefreshRate is not null)
+        {
+            _config.PreferredRefreshRate = null;
+            ConfigService.Save(_config);
+        }
+
         var current = DisplayService.GetCurrentMode(_selectedMonitor.DeviceName);
         if (!_supportedByKey.TryGetValue(current.ResolutionKey, out var maxMode) ||
             current.RefreshRate >= maxMode.RefreshRate)
         {
+            RefreshSelectedMonitor();
             return;
         }
 
@@ -559,21 +644,34 @@ public sealed class MainForm : Form
 
             if (isSupported && bestMode is not null)
             {
+                int targetHz = bestMode.RefreshRate;
+                if (_config.PreferredRefreshRate is int prefHz &&
+                    _selectedMonitor is not null &&
+                    DisplayService.GetSupportedRefreshRates(_selectedMonitor.DeviceName, width, height).Contains(prefHz))
+                {
+                    targetHz = prefHz;
+                }
+
+                var targetMode = new DisplayModeInfo(width, height, targetHz);
+                isActive = currentMode.Width == width &&
+                           currentMode.Height == height &&
+                           currentMode.RefreshRate == targetHz;
+
                 btn.Enabled = true;
                 btn.Cursor = Cursors.Hand;
-                btn.Text = bestMode.DisplayLabel;
+                btn.Text = targetMode.DisplayLabel;
                 btn.BackColor = isActive ? ActiveBg : ButtonBg;
                 btn.ForeColor = TextPrimary;
                 btn.FlatAppearance.BorderColor = isActive ? Color.FromArgb(148, 202, 255) : BorderColor;
                 btn.FlatAppearance.BorderSize = isActive ? 2 : 1;
                 btn.FlatAppearance.MouseOverBackColor = isActive ? ActiveBg : ButtonHover;
-                btn.Click += (_, _) => ApplyResolution(bestMode, isNative);
+                btn.Click += (_, _) => ApplyResolution(targetMode, isNative);
 
                 _toolTip.SetToolTip(
                     btn,
                     isActive
-                        ? $"Active: {bestMode.DisplayLabel} (right-click for other Hz)"
-                        : $"Click for {bestMode.DisplayLabel} (right-click for other Hz)");
+                        ? $"Active: {targetMode.DisplayLabel}"
+                        : $"Click to switch to {targetMode.DisplayLabel}");
 
                 AttachPresetContextMenu(btn, width, height, bestMode.RefreshRate, isNative, isCustom, currentMode);
             }
