@@ -47,6 +47,7 @@ public static class DisplayService
     public static List<MonitorInfo> GetMonitors()
     {
         var monitors = new List<MonitorInfo>();
+        var pnpDescriptions = MonitorDeviceService.GetConnectedMonitorDescriptions();
         var adapter = CreateDisplayDevice();
 
         for (uint i = 0; EnumDisplayDevices(null, i, ref adapter, 0); i++)
@@ -54,7 +55,7 @@ public static class DisplayService
             if ((adapter.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0)
             {
                 bool isPrimary = (adapter.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0;
-                var (friendlyName, deviceId) = GetMonitorDetails(adapter.DeviceName, adapter.DeviceString);
+                var (friendlyName, deviceId) = GetMonitorDetails(adapter.DeviceName, adapter.DeviceString, pnpDescriptions);
                 var current = GetCurrentMode(adapter.DeviceName);
 
                 monitors.Add(new MonitorInfo(adapter.DeviceName, friendlyName, isPrimary, current, deviceId));
@@ -168,21 +169,34 @@ public static class DisplayService
         _ => $"Failed to switch to {width}x{height} @ {hz}Hz (error code: {code})."
     };
 
-    private static (string FriendlyName, string? DeviceId) GetMonitorDetails(string deviceName, string fallbackAdapterName)
+    private static (string FriendlyName, string? DeviceId) GetMonitorDetails(
+        string deviceName,
+        string fallbackAdapterName,
+        Dictionary<string, string> pnpDescriptions)
     {
         var monitorDev = CreateDisplayDevice();
         // EDD_GET_DEVICE_INTERFACE_NAME (0x1) gives the exact PnP interface ID when available.
         if (EnumDisplayDevices(deviceName, 0, ref monitorDev, 1) &&
             !string.IsNullOrWhiteSpace(monitorDev.DeviceString))
         {
-            return (monitorDev.DeviceString.Trim(), string.IsNullOrWhiteSpace(monitorDev.DeviceID) ? null : monitorDev.DeviceID.Trim());
+            string? deviceId = string.IsNullOrWhiteSpace(monitorDev.DeviceID) ? null : monitorDev.DeviceID.Trim();
+            string? instanceId = MonitorDeviceService.ExtractInstanceId(deviceId);
+            string name = (instanceId is not null && pnpDescriptions.TryGetValue(instanceId, out var pnpName))
+                ? pnpName
+                : monitorDev.DeviceString.Trim();
+            return (name, deviceId);
         }
 
         monitorDev = CreateDisplayDevice();
         if (EnumDisplayDevices(deviceName, 0, ref monitorDev, 0) &&
             !string.IsNullOrWhiteSpace(monitorDev.DeviceString))
         {
-            return (monitorDev.DeviceString.Trim(), string.IsNullOrWhiteSpace(monitorDev.DeviceID) ? null : monitorDev.DeviceID.Trim());
+            string? deviceId = string.IsNullOrWhiteSpace(monitorDev.DeviceID) ? null : monitorDev.DeviceID.Trim();
+            string? instanceId = MonitorDeviceService.ExtractInstanceId(deviceId);
+            string name = (instanceId is not null && pnpDescriptions.TryGetValue(instanceId, out var pnpName))
+                ? pnpName
+                : monitorDev.DeviceString.Trim();
+            return (name, deviceId);
         }
 
         string fallback = string.IsNullOrWhiteSpace(fallbackAdapterName)

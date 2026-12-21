@@ -37,30 +37,13 @@ public static class MonitorDeviceService
     }
 
     /// <summary>
-    /// Uses pnputil to list all connected Monitor PnP InstanceIds as a fallback
-    /// if DeviceID parsing cannot find a direct match.
+    /// Returns a map of PnP InstanceId -> Device Description (e.g. "Generic Monitor (24G2W1G4)")
+    /// matching what Windows Device Manager displays.
     /// </summary>
-    public static string? ResolveInstanceId(string? monitorDeviceId)
+    public static Dictionary<string, string> GetConnectedMonitorDescriptions()
     {
-        string? parsed = ExtractInstanceId(monitorDeviceId);
-        if (!string.IsNullOrWhiteSpace(parsed))
-            return parsed;
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        return FindFirstMonitorInstanceIdViaPnpUtil();
-    }
-
-    public static PnpCommandResult DisableDevice(string instanceId)
-    {
-        return RunPnpUtil($"/disable-device \"{instanceId}\"", "disable");
-    }
-
-    public static PnpCommandResult EnableDevice(string instanceId)
-    {
-        return RunPnpUtil($"/enable-device \"{instanceId}\"", "enable");
-    }
-
-    private static string? FindFirstMonitorInstanceIdViaPnpUtil()
-    {
         try
         {
             var psi = new ProcessStartInfo
@@ -75,28 +58,58 @@ public static class MonitorDeviceService
 
             using var process = Process.Start(psi);
             if (process is null)
-                return null;
+                return result;
 
             string output = process.StandardOutput.ReadToEnd();
             process.WaitForExit(5000);
 
+            string? currentId = null;
             foreach (string rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
             {
                 string line = rawLine.Trim();
                 if (line.StartsWith("Instance ID:", StringComparison.OrdinalIgnoreCase))
                 {
-                    string value = line["Instance ID:".Length..].Trim();
-                    if (!string.IsNullOrWhiteSpace(value))
-                        return value;
+                    currentId = line["Instance ID:".Length..].Trim();
+                }
+                else if (currentId is not null &&
+                         line.StartsWith("Device Description:", StringComparison.OrdinalIgnoreCase))
+                {
+                    string desc = line["Device Description:".Length..].Trim();
+                    if (!string.IsNullOrWhiteSpace(desc))
+                        result[currentId] = desc;
+                    currentId = null;
                 }
             }
         }
         catch
         {
-            // Ignore fallback enumeration errors.
+            // Ignore enumeration errors.
         }
 
-        return null;
+        return result;
+    }
+
+    /// <summary>
+    /// Uses pnputil to list all connected Monitor PnP InstanceIds as a fallback
+    /// if DeviceID parsing cannot find a direct match.
+    /// </summary>
+    public static string? ResolveInstanceId(string? monitorDeviceId)
+    {
+        string? parsed = ExtractInstanceId(monitorDeviceId);
+        if (!string.IsNullOrWhiteSpace(parsed))
+            return parsed;
+
+        return GetConnectedMonitorDescriptions().Keys.FirstOrDefault();
+    }
+
+    public static PnpCommandResult DisableDevice(string instanceId)
+    {
+        return RunPnpUtil($"/disable-device \"{instanceId}\"", "disable");
+    }
+
+    public static PnpCommandResult EnableDevice(string instanceId)
+    {
+        return RunPnpUtil($"/enable-device \"{instanceId}\"", "enable");
     }
 
     private static PnpCommandResult RunPnpUtil(string arguments, string actionVerb)
