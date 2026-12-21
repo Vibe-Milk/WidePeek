@@ -1,0 +1,13 @@
+## Build / Publish outputs
+bin/
+obj/
+publish/
+*.user
+*.suo
+*.cache
+.vs/
+.vscode/
+.idea/
+
+## Local runtime config
+config.json

@@ -1,0 +1,277 @@
+using System.Runtime.InteropServices;
+using WidePeek.Models;
+
+namespace WidePeek.Services;
+
+public sealed class DisplayChangeResult
+{
+    public bool Success { get; init; }
+    public string Message { get; init; } = string.Empty;
+    public int ErrorCode { get; init; }
+}
+
+public static class DisplayService
+{
+    private const int ENUM_CURRENT_SETTINGS = -1;
+    private const int DISPLAY_DEVICE_ATTACHED_TO_DESKTOP = 0x1;
+    private const int DISPLAY_DEVICE_PRIMARY_DEVICE = 0x4;
+
+    private const int DM_BITSPERPEL = 0x00040000;
+    private const int DM_PELSWIDTH = 0x00080000;
+    private const int DM_PELSHEIGHT = 0x00100000;
+    private const int DM_DISPLAYFREQUENCY = 0x00400000;
+
+    private const uint CDS_UPDATEREGISTRY = 0x00000001;
+    private const uint CDS_GLOBAL = 0x00000008;
+
+    private const int DISP_CHANGE_SUCCESSFUL = 0;
+    private const int DISP_CHANGE_RESTART = 1;
+    private const int DISP_CHANGE_FAILED = -1;
+    private const int DISP_CHANGE_BADMODE = -2;
+    private const int DISP_CHANGE_NOTUPDATED = -3;
+    private const int DISP_CHANGE_BADFLAGS = -4;
+    private const int DISP_CHANGE_BADPARAM = -5;
+    private const int DISP_CHANGE_BADDUALVIEW = -6;
+
+    public static readonly IReadOnlyList<ResolutionPreset> DefaultPresets =
+    [
+        new(1920, 1080, "Chuẩn gốc"),
+        new(1568, 1080, "Valorant (True Stretched)"),
+        new(1600, 1080, "Valorant (True Stretched)"),
+        new(1680, 1050, "Valorant (True Stretched)"),
+        new(1280, 960, "CS2 (4:3 / 5:4)"),
+        new(1440, 1080, "CS2 (4:3 / 5:4)"),
+        new(1280, 1024, "CS2 (4:3 / 5:4)")
+    ];
+
+    public static List<MonitorInfo> GetMonitors()
+    {
+        var monitors = new List<MonitorInfo>();
+        var adapter = CreateDisplayDevice();
+
+        for (uint i = 0; EnumDisplayDevices(null, i, ref adapter, 0); i++)
+        {
+            if ((adapter.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0)
+            {
+                bool isPrimary = (adapter.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0;
+                string friendlyName = GetFriendlyMonitorName(adapter.DeviceName, adapter.DeviceString);
+                var current = GetCurrentMode(adapter.DeviceName);
+
+                monitors.Add(new MonitorInfo(adapter.DeviceName, friendlyName, isPrimary, current));
+            }
+
+            adapter = CreateDisplayDevice();
+        }
+
+        // Primary monitor first
+        return monitors.OrderByDescending(m => m.IsPrimary).ThenBy(m => m.DeviceName).ToList();
+    }
+
+    public static DisplayModeInfo GetCurrentMode(string deviceName)
+    {
+        var devMode = CreateDevMode();
+        if (EnumDisplaySettings(deviceName, ENUM_CURRENT_SETTINGS, ref devMode))
+        {
+            return new DisplayModeInfo(
+                (int)devMode.dmPelsWidth,
+                (int)devMode.dmPelsHeight,
+                (int)devMode.dmDisplayFrequency);
+        }
+
+        return new DisplayModeInfo(0, 0, 0);
+    }
+
+    /// <summary>
+    /// Returns all unique resolutions supported by the monitor, each paired with its highest refresh rate (Max Hz).
+    /// </summary>
+    public static List<DisplayModeInfo> GetSupportedModesWithMaxHz(string deviceName)
+    {
+        var bestByRes = new Dictionary<(int Width, int Height), int>();
+        var devMode = CreateDevMode();
+
+        for (int modeIndex = 0; EnumDisplaySettings(deviceName, modeIndex, ref devMode); modeIndex++)
+        {
+            int w = (int)devMode.dmPelsWidth;
+            int h = (int)devMode.dmPelsHeight;
+            int hz = (int)devMode.dmDisplayFrequency;
+            int bpp = (int)devMode.dmBitsPerPel;
+
+            if (w <= 0 || h <= 0 || hz <= 0 || bpp < 32)
+                continue;
+
+            var key = (w, h);
+            if (!bestByRes.TryGetValue(key, out int existingHz) || hz > existingHz)
+            {
+                bestByRes[key] = hz;
+            }
+        }
+
+        return bestByRes
+            .Select(kvp => new DisplayModeInfo(kvp.Key.Width, kvp.Key.Height, kvp.Value))
+            .OrderByDescending(m => m.Width)
+            .ThenByDescending(m => m.Height)
+            .ToList();
+    }
+
+    public static DisplayChangeResult ApplyMode(string deviceName, int width, int height, int refreshRate)
+    {
+        var devMode = CreateDevMode();
+        if (!EnumDisplaySettings(deviceName, ENUM_CURRENT_SETTINGS, ref devMode))
+        {
+            return new DisplayChangeResult
+            {
+                Success = false,
+                ErrorCode = DISP_CHANGE_FAILED,
+                Message = "Không thể đọc cấu hình màn hình hiện tại từ Windows."
+            };
+        }
+
+        devMode.dmPelsWidth = (uint)width;
+        devMode.dmPelsHeight = (uint)height;
+        devMode.dmDisplayFrequency = (uint)refreshRate;
+        devMode.dmBitsPerPel = 32;
+        devMode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY | DM_BITSPERPEL;
+
+        int code = ChangeDisplaySettingsEx(
+            deviceName,
+            ref devMode,
+            IntPtr.Zero,
+            CDS_UPDATEREGISTRY | CDS_GLOBAL,
+            IntPtr.Zero);
+
+        if (code == DISP_CHANGE_SUCCESSFUL)
+        {
+            return new DisplayChangeResult
+            {
+                Success = true,
+                ErrorCode = code,
+                Message = $"Đã đổi sang {width}x{height} @ {refreshRate}Hz."
+            };
+        }
+
+        return new DisplayChangeResult
+        {
+            Success = false,
+            ErrorCode = code,
+            Message = TranslateErrorCode(code, width, height, refreshRate)
+        };
+    }
+
+    private static string TranslateErrorCode(int code, int width, int height, int hz) => code switch
+    {
+        DISP_CHANGE_RESTART => $"Cần khởi động lại máy để áp dụng {width}x{height} @ {hz}Hz.",
+        DISP_CHANGE_BADMODE => $"Màn hình/GPU không hỗ trợ chế độ {width}x{height} @ {hz}Hz. Hãy kiểm tra lại trong NVIDIA Control Panel / AMD Adrenalin.",
+        DISP_CHANGE_NOTUPDATED => "Không thể lưu cấu hình màn hình vào Windows Registry.",
+        DISP_CHANGE_BADFLAGS => "Cờ cấu hình ChangeDisplaySettingsEx không hợp lệ.",
+        DISP_CHANGE_BADPARAM => "Tham số đổi độ phân giải không hợp lệ.",
+        DISP_CHANGE_BADDUALVIEW => "Không thể đổi độ phân giải do giới hạn chế độ DualView.",
+        _ => $"Không thể đổi sang {width}x{height} @ {hz}Hz (mã lỗi: {code})."
+    };
+
+    private static string GetFriendlyMonitorName(string deviceName, string fallbackAdapterName)
+    {
+        var monitorDev = CreateDisplayDevice();
+        if (EnumDisplayDevices(deviceName, 0, ref monitorDev, 0) &&
+            !string.IsNullOrWhiteSpace(monitorDev.DeviceString))
+        {
+            return monitorDev.DeviceString.Trim();
+        }
+
+        return string.IsNullOrWhiteSpace(fallbackAdapterName)
+            ? deviceName
+            : fallbackAdapterName.Trim();
+    }
+
+    private static DISPLAY_DEVICE CreateDisplayDevice() => new()
+    {
+        cb = Marshal.SizeOf<DISPLAY_DEVICE>()
+    };
+
+    private static DEVMODE CreateDevMode() => new()
+    {
+        dmSize = (ushort)Marshal.SizeOf<DEVMODE>()
+    };
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplayDevices(
+        string? lpDevice,
+        uint iDevNum,
+        ref DISPLAY_DEVICE lpDisplayDevice,
+        uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplaySettings(
+        string lpszDeviceName,
+        int iModeNum,
+        ref DEVMODE lpDevMode);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int ChangeDisplaySettingsEx(
+        string lpszDeviceName,
+        ref DEVMODE lpDevMode,
+        IntPtr hwnd,
+        uint dwflags,
+        IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DISPLAY_DEVICE
+    {
+        public int cb;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string DeviceName;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceString;
+
+        public int StateFlags;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceID;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceKey;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmDeviceName;
+
+        public ushort dmSpecVersion;
+        public ushort dmDriverVersion;
+        public ushort dmSize;
+        public ushort dmDriverExtra;
+        public int dmFields;
+
+        public int dmPositionX;
+        public int dmPositionY;
+        public uint dmDisplayOrientation;
+        public uint dmDisplayFixedOutput;
+
+        public short dmColor;
+        public short dmDuplex;
+        public short dmYResolution;
+        public short dmTTOption;
+        public short dmCollate;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmFormName;
+
+        public ushort dmLogPixels;
+        public uint dmBitsPerPel;
+        public uint dmPelsWidth;
+        public uint dmPelsHeight;
+        public uint dmDisplayFlags;
+        public uint dmDisplayFrequency;
+        public uint dmICMMethod;
+        public uint dmICMIntent;
+        public uint dmMediaType;
+        public uint dmDitherType;
+        public uint dmReserved1;
+        public uint dmReserved2;
+        public uint dmPanningWidth;
+        public uint dmPanningHeight;
+    }
+}
