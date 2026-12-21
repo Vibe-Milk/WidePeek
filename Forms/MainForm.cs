@@ -45,6 +45,7 @@ public sealed class MainForm : Form
     private Dictionary<string, DisplayModeInfo> _supportedByKey = new(StringComparer.OrdinalIgnoreCase);
     private List<DisplayModeInfo> _supportedModes = [];
     private bool _suppressMonitorEvent;
+    private bool _suppressTrueStretchedEvent;
     private bool _allowExit;
     private bool _shownTrayHint;
     private bool _wasValorantRunning;
@@ -166,18 +167,14 @@ public sealed class MainForm : Form
         _trueStretchedCheckBox = new CheckBox
         {
             Text = "Enable True Stretched (disable monitor detection)",
-            Checked = _config.EnableTrueStretched,
+            Checked = _stretchState.IsStretched || _config.EnableTrueStretched,
             Location = new Point(18, 10),
             Size = new Size(368, 24),
             ForeColor = TextPrimary,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
             Cursor = Cursors.Hand
         };
-        _trueStretchedCheckBox.CheckedChanged += (_, _) =>
-        {
-            _config.EnableTrueStretched = _trueStretchedCheckBox.Checked;
-            ConfigService.Save(_config);
-        };
+        _trueStretchedCheckBox.CheckedChanged += OnTrueStretchedCheckedChanged;
 
         _autoRevertValorantCheckBox = new CheckBox
         {
@@ -550,6 +547,83 @@ public sealed class MainForm : Form
         return container;
     }
 
+    private void OnTrueStretchedCheckedChanged(object? sender, EventArgs e)
+    {
+        if (_suppressTrueStretchedEvent)
+            return;
+
+        bool enable = _trueStretchedCheckBox.Checked;
+        _config.EnableTrueStretched = enable;
+        ConfigService.Save(_config);
+
+        if (enable)
+        {
+            if (!TryEnableTrueStretched())
+            {
+                _suppressTrueStretchedEvent = true;
+                _trueStretchedCheckBox.Checked = false;
+                _suppressTrueStretchedEvent = false;
+                _config.EnableTrueStretched = false;
+                ConfigService.Save(_config);
+                return;
+            }
+
+            UpdateValorantWatcher();
+            RefreshSelectedMonitor();
+        }
+        else if (_stretchState.IsStretched)
+        {
+            RevertTrueStretched();
+        }
+    }
+
+    private bool TryEnableTrueStretched()
+    {
+        if (_selectedMonitor is null)
+            return false;
+
+        if (_stretchState.IsStretched)
+            return true;
+
+        string? instanceId = MonitorDeviceService.ResolveInstanceId(_selectedMonitor.DeviceId);
+        if (string.IsNullOrWhiteSpace(instanceId))
+        {
+            MessageBox.Show(
+                "Could not detect the Windows PnP Instance ID for this monitor.",
+                "WidePeek - True Stretched Error",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return false;
+        }
+
+        var current = DisplayService.GetCurrentMode(_selectedMonitor.DeviceName);
+        _stretchState = new StretchState
+        {
+            IsStretched = true,
+            DeviceName = _selectedMonitor.DeviceName,
+            PnPInstanceId = instanceId,
+            OriginalWidth = current.Width,
+            OriginalHeight = current.Height,
+            OriginalRefreshRate = current.RefreshRate
+        };
+        StateService.Save(_stretchState);
+
+        var disableResult = MonitorDeviceService.DisableDevice(instanceId);
+        if (!disableResult.Success)
+        {
+            MessageBox.Show(
+                disableResult.Message,
+                "WidePeek - pnputil Error",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            _stretchState = new StretchState();
+            StateService.Clear();
+            return false;
+        }
+
+        return true;
+    }
+
     private void ApplyResolution(DisplayModeInfo mode, bool isNativePreset, bool skipConfirm = false)
     {
         if (_selectedMonitor is null)
@@ -559,7 +633,7 @@ public sealed class MainForm : Form
 
         if (_config.ConfirmBeforeSwitch && !skipConfirm)
         {
-            string prompt = useTrueStretched
+            string prompt = useTrueStretched && !_stretchState.IsStretched
                 ? $"Enable True Stretched and switch {_selectedMonitor.DisplayName} to {mode.Width}x{mode.Height} @ {mode.RefreshRate}Hz?\n\nThis will temporarily disable the monitor PnP device via pnputil."
                 : $"Switch {_selectedMonitor.DisplayName} to {mode.Width}x{mode.Height} @ {mode.RefreshRate}Hz?";
 
@@ -573,53 +647,10 @@ public sealed class MainForm : Form
                 return;
         }
 
-        if (useTrueStretched)
+        if (useTrueStretched && !_stretchState.IsStretched)
         {
-            string? instanceId = _stretchState.IsStretched && !string.IsNullOrWhiteSpace(_stretchState.PnPInstanceId)
-                ? _stretchState.PnPInstanceId
-                : MonitorDeviceService.ResolveInstanceId(_selectedMonitor.DeviceId);
-
-            if (string.IsNullOrWhiteSpace(instanceId))
+            if (!TryEnableTrueStretched())
             {
-                MessageBox.Show(
-                    "Could not detect the Windows PnP Instance ID for this monitor.\nResolution was not changed.",
-                    "WidePeek - True Stretched Error",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-                return;
-            }
-
-            // Never overwrite original backup values if already stretched.
-            bool justCreatedState = false;
-            if (!_stretchState.IsStretched)
-            {
-                var current = DisplayService.GetCurrentMode(_selectedMonitor.DeviceName);
-                _stretchState = new StretchState
-                {
-                    IsStretched = true,
-                    DeviceName = _selectedMonitor.DeviceName,
-                    PnPInstanceId = instanceId,
-                    OriginalWidth = current.Width,
-                    OriginalHeight = current.Height,
-                    OriginalRefreshRate = current.RefreshRate
-                };
-                StateService.Save(_stretchState);
-                justCreatedState = true;
-            }
-
-            var disableResult = MonitorDeviceService.DisableDevice(instanceId);
-            if (!disableResult.Success)
-            {
-                MessageBox.Show(
-                    disableResult.Message,
-                    "WidePeek - pnputil Error",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-                if (justCreatedState)
-                {
-                    _stretchState = new StretchState();
-                    StateService.Clear();
-                }
                 RefreshSelectedMonitor();
                 return;
             }
@@ -697,6 +728,16 @@ public sealed class MainForm : Form
 
         _stretchState = new StretchState();
         StateService.Clear();
+
+        if (_trueStretchedCheckBox.Checked)
+        {
+            _suppressTrueStretchedEvent = true;
+            _trueStretchedCheckBox.Checked = false;
+            _suppressTrueStretchedEvent = false;
+            _config.EnableTrueStretched = false;
+            ConfigService.Save(_config);
+        }
+
         UpdateValorantWatcher();
         RefreshSelectedMonitor();
     }
