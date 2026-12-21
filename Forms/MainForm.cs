@@ -5,21 +5,23 @@ namespace WidePeek.Forms;
 
 public sealed class MainForm : Form
 {
-    private static readonly Color BgColor = Color.FromArgb(20, 20, 26);
-    private static readonly Color SurfaceColor = Color.FromArgb(30, 31, 40);
-    private static readonly Color ButtonBg = Color.FromArgb(38, 40, 52);
-    private static readonly Color ButtonHover = Color.FromArgb(52, 56, 72);
-    private static readonly Color ActiveBg = Color.FromArgb(35, 115, 225);
-    private static readonly Color DisabledBg = Color.FromArgb(27, 28, 35);
-    private static readonly Color BorderColor = Color.FromArgb(58, 62, 78);
-    private static readonly Color TextPrimary = Color.FromArgb(240, 242, 248);
-    private static readonly Color TextMuted = Color.FromArgb(146, 152, 170);
-    private static readonly Color AccentColor = Color.FromArgb(88, 166, 255);
+    // Brighter, softer slate dark mode palette
+    private static readonly Color BgColor = Color.FromArgb(38, 42, 54);
+    private static readonly Color SurfaceColor = Color.FromArgb(48, 53, 68);
+    private static readonly Color ButtonBg = Color.FromArgb(62, 68, 86);
+    private static readonly Color ButtonHover = Color.FromArgb(78, 86, 108);
+    private static readonly Color ActiveBg = Color.FromArgb(52, 134, 240);
+    private static readonly Color DisabledBg = Color.FromArgb(44, 48, 60);
+    private static readonly Color BorderColor = Color.FromArgb(92, 102, 126);
+    private static readonly Color TextPrimary = Color.FromArgb(245, 247, 252);
+    private static readonly Color TextMuted = Color.FromArgb(186, 194, 214);
+    private static readonly Color AccentColor = Color.FromArgb(120, 188, 255);
 
     private readonly AppConfig _config;
     private readonly ComboBox _monitorCombo;
     private readonly Label _currentStatusLabel;
     private readonly FlowLayoutPanel _presetsPanel;
+    private readonly CheckBox _confirmCheckBox;
     private readonly CheckBox _autoCloseCheckBox;
     private readonly Button _addPresetButton;
     private readonly ToolTip _toolTip;
@@ -38,10 +40,10 @@ public sealed class MainForm : Form
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(540, 420);
+        ClientSize = new Size(560, 456);
         BackColor = BgColor;
         ForeColor = TextPrimary;
-        Font = new Font("Segoe UI", 9.5f);
+        Font = new Font("Segoe UI", 10f, FontStyle.Regular);
 
         _toolTip = new ToolTip
         {
@@ -54,27 +56,29 @@ public sealed class MainForm : Form
         var topPanel = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 76,
+            Height = 82,
             BackColor = SurfaceColor,
-            Padding = new Padding(16, 12, 16, 10)
+            Padding = new Padding(18, 12, 18, 10)
         };
 
         var monitorLabel = new Label
         {
             Text = "Display:",
-            Location = new Point(16, 14),
-            Size = new Size(68, 24),
+            Location = new Point(18, 14),
+            Size = new Size(72, 26),
             ForeColor = TextMuted,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleLeft
         };
 
         _monitorCombo = new ComboBox
         {
-            Location = new Point(88, 13),
-            Size = new Size(436, 26),
+            Location = new Point(94, 13),
+            Size = new Size(448, 28),
             DropDownStyle = ComboBoxStyle.DropDownList,
             BackColor = ButtonBg,
             ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 10f),
             FlatStyle = FlatStyle.Flat
         };
         _monitorCombo.SelectedIndexChanged += OnMonitorChanged;
@@ -82,10 +86,10 @@ public sealed class MainForm : Form
         _currentStatusLabel = new Label
         {
             Text = "Current: --",
-            Location = new Point(16, 45),
-            Size = new Size(508, 22),
+            Location = new Point(18, 48),
+            Size = new Size(524, 24),
             ForeColor = AccentColor,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+            Font = new Font("Segoe UI", 10.5f, FontStyle.Bold)
         };
 
         topPanel.Controls.AddRange([monitorLabel, _monitorCombo, _currentStatusLabel]);
@@ -94,17 +98,34 @@ public sealed class MainForm : Form
         var bottomPanel = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = 56,
+            Height = 72,
             BackColor = SurfaceColor
+        };
+
+        _confirmCheckBox = new CheckBox
+        {
+            Text = "Confirm before switching (Yes/No)",
+            Checked = _config.ConfirmBeforeSwitch,
+            Location = new Point(18, 11),
+            Size = new Size(320, 24),
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9.6f),
+            Cursor = Cursors.Hand
+        };
+        _confirmCheckBox.CheckedChanged += (_, _) =>
+        {
+            _config.ConfirmBeforeSwitch = _confirmCheckBox.Checked;
+            ConfigService.Save(_config);
         };
 
         _autoCloseCheckBox = new CheckBox
         {
             Text = "Auto-close after switching",
             Checked = _config.AutoCloseAfterSwitch,
-            Location = new Point(16, 16),
-            Size = new Size(250, 24),
+            Location = new Point(18, 38),
+            Size = new Size(320, 24),
             ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9.6f),
             Cursor = Cursors.Hand
         };
         _autoCloseCheckBox.CheckedChanged += (_, _) =>
@@ -116,19 +137,19 @@ public sealed class MainForm : Form
         _addPresetButton = new Button
         {
             Text = "+ Pin Custom",
-            Location = new Point(386, 12),
-            Size = new Size(138, 32),
+            Location = new Point(394, 18),
+            Size = new Size(148, 36),
             FlatStyle = FlatStyle.Flat,
             BackColor = ButtonBg,
             ForeColor = TextPrimary,
-            Font = new Font("Segoe UI", 9.2f, FontStyle.Bold),
+            Font = new Font("Segoe UI", 9.8f, FontStyle.Bold),
             Cursor = Cursors.Hand
         };
         _addPresetButton.FlatAppearance.BorderColor = BorderColor;
         _addPresetButton.FlatAppearance.MouseOverBackColor = ButtonHover;
         _addPresetButton.Click += OnAddPresetClicked;
 
-        bottomPanel.Controls.AddRange([_autoCloseCheckBox, _addPresetButton]);
+        bottomPanel.Controls.AddRange([_confirmCheckBox, _autoCloseCheckBox, _addPresetButton]);
 
         // Main preset area
         _presetsPanel = new FlowLayoutPanel
@@ -137,7 +158,7 @@ public sealed class MainForm : Form
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             AutoScroll = true,
-            Padding = new Padding(16, 12, 16, 12),
+            Padding = new Padding(18, 14, 18, 12),
             BackColor = BgColor
         };
 
@@ -258,9 +279,9 @@ public sealed class MainForm : Form
         {
             Text = title,
             ForeColor = TextMuted,
-            Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
             AutoSize = true,
-            Margin = new Padding(2, 0, 0, 5)
+            Margin = new Padding(2, 0, 0, 6)
         };
         container.Controls.Add(label);
 
@@ -269,7 +290,7 @@ public sealed class MainForm : Form
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = true,
             AutoSize = true,
-            MaximumSize = new Size(492, 0),
+            MaximumSize = new Size(516, 0),
             Margin = new Padding(0)
         };
 
@@ -281,11 +302,11 @@ public sealed class MainForm : Form
 
             var btn = new Button
             {
-                Width = 156,
-                Height = 44,
+                Width = 162,
+                Height = 46,
                 FlatStyle = FlatStyle.Flat,
-                Margin = new Padding(0, 0, 8, 6),
-                Font = new Font("Segoe UI", 9.2f, isActive ? FontStyle.Bold : FontStyle.Regular),
+                Margin = new Padding(0, 0, 10, 8),
+                Font = new Font("Segoe UI", 9.8f, isActive ? FontStyle.Bold : FontStyle.Regular),
                 TextAlign = ContentAlignment.MiddleCenter
             };
 
@@ -295,8 +316,8 @@ public sealed class MainForm : Form
                 btn.Cursor = Cursors.Hand;
                 btn.Text = bestMode.DisplayLabel;
                 btn.BackColor = isActive ? ActiveBg : ButtonBg;
-                btn.ForeColor = Color.White;
-                btn.FlatAppearance.BorderColor = isActive ? AccentColor : BorderColor;
+                btn.ForeColor = TextPrimary;
+                btn.FlatAppearance.BorderColor = isActive ? Color.FromArgb(148, 202, 255) : BorderColor;
                 btn.FlatAppearance.BorderSize = isActive ? 2 : 1;
                 btn.FlatAppearance.MouseOverBackColor = isActive ? ActiveBg : ButtonHover;
                 btn.Click += (_, _) => ApplyResolution(bestMode);
@@ -311,10 +332,10 @@ public sealed class MainForm : Form
             {
                 btn.Enabled = false;
                 btn.Text = $"{key}\n(Not supported)";
-                btn.Font = new Font("Segoe UI", 8.0f);
+                btn.Font = new Font("Segoe UI", 8.5f);
                 btn.BackColor = DisabledBg;
-                btn.ForeColor = Color.FromArgb(110, 114, 128);
-                btn.FlatAppearance.BorderColor = Color.FromArgb(44, 46, 56);
+                btn.ForeColor = Color.FromArgb(148, 156, 176);
+                btn.FlatAppearance.BorderColor = Color.FromArgb(68, 74, 92);
                 btn.FlatAppearance.BorderSize = 1;
                 _toolTip.SetToolTip(btn, "Not created in NVIDIA/AMD");
             }
@@ -344,6 +365,18 @@ public sealed class MainForm : Form
     {
         if (_selectedMonitor is null)
             return;
+
+        if (_config.ConfirmBeforeSwitch)
+        {
+            var confirm = MessageBox.Show(
+                $"Switch {_selectedMonitor.DisplayName} to {mode.Width}x{mode.Height} @ {mode.RefreshRate}Hz?",
+                "WidePeek - Confirm Resolution Change",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+
+            if (confirm != DialogResult.Yes)
+                return;
+        }
 
         var result = DisplayService.ApplyMode(
             _selectedMonitor.DeviceName,

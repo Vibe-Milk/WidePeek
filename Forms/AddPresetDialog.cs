@@ -4,12 +4,13 @@ namespace WidePeek.Forms;
 
 public sealed class AddPresetDialog : Form
 {
-    private static readonly Color BgColor = Color.FromArgb(24, 24, 30);
-    private static readonly Color SurfaceColor = Color.FromArgb(34, 34, 42);
-    private static readonly Color TextPrimary = Color.FromArgb(238, 238, 245);
-    private static readonly Color TextMuted = Color.FromArgb(150, 154, 170);
-    private static readonly Color AccentColor = Color.FromArgb(88, 166, 255);
-    private static readonly Color DangerColor = Color.FromArgb(220, 88, 88);
+    // Brighter, softer slate dark mode palette (matches MainForm)
+    private static readonly Color BgColor = Color.FromArgb(38, 42, 54);
+    private static readonly Color SurfaceColor = Color.FromArgb(52, 58, 74);
+    private static readonly Color TextPrimary = Color.FromArgb(245, 247, 252);
+    private static readonly Color TextMuted = Color.FromArgb(186, 194, 214);
+    private static readonly Color AccentColor = Color.FromArgb(120, 188, 255);
+    private static readonly Color DangerColor = Color.FromArgb(228, 96, 96);
 
     private readonly IReadOnlyList<DisplayModeInfo> _allModes;
     private readonly HashSet<string> _builtInKeys;
@@ -36,10 +37,10 @@ public sealed class AddPresetDialog : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(420, 440);
+        ClientSize = new Size(440, 460);
         BackColor = BgColor;
         ForeColor = TextPrimary;
-        Font = new Font("Segoe UI", 9.5f);
+        Font = new Font("Segoe UI", 10f);
 
         var header = new Label
         {
@@ -114,7 +115,7 @@ public sealed class AddPresetDialog : Form
             Cursor = Cursors.Hand,
             DialogResult = DialogResult.OK
         };
-        closeButton.FlatAppearance.BorderColor = Color.FromArgb(62, 66, 80);
+        closeButton.FlatAppearance.BorderColor = Color.FromArgb(92, 102, 126);
 
         Controls.AddRange([header, _searchBox, _listView, _hintLabel, _actionButton, closeButton]);
         AcceptButton = _actionButton;
@@ -166,7 +167,7 @@ public sealed class AddPresetDialog : Form
         {
             _actionButton.Enabled = false;
             _actionButton.Text = "Pin";
-            _actionButton.BackColor = Color.FromArgb(55, 60, 72);
+            _actionButton.BackColor = Color.FromArgb(72, 78, 96);
             _actionButton.ForeColor = TextMuted;
             return;
         }
@@ -176,7 +177,7 @@ public sealed class AddPresetDialog : Form
         {
             _actionButton.Enabled = false;
             _actionButton.Text = "Built-in";
-            _actionButton.BackColor = Color.FromArgb(55, 60, 72);
+            _actionButton.BackColor = Color.FromArgb(72, 78, 96);
             _actionButton.ForeColor = TextMuted;
             _hintLabel.Text = $"{mode.ResolutionKey} is already included in the default presets.";
             return;

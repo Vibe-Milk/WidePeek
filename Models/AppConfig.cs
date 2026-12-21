@@ -4,6 +4,8 @@ public sealed class AppConfig
 {
     public bool AutoCloseAfterSwitch { get; set; } = true;
 
+    public bool ConfirmBeforeSwitch { get; set; } = true;
+
     public string? LastMonitorDevice { get; set; }
 
     public List<CustomPresetItem> CustomPresets { get; set; } = [];
