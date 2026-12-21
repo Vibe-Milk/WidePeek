@@ -11,7 +11,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>1.0.0</Version>
     <Product>WidePeek</Product>
-    <Description>Chuyển nhanh độ phân giải FPS (Valorant / CS2) với Max Hz tự động.</Description>
+    <Description>Quickly switch FPS display resolutions (Valorant / CS2) with automatic Max Hz detection.</Description>
   </PropertyGroup>
 
 </Project>

@@ -16,7 +16,7 @@ public sealed record MonitorInfo(
     DisplayModeInfo CurrentMode)
 {
     public string DisplayName => IsPrimary
-        ? $"{FriendlyName} (Màn hình chính)"
+        ? $"{FriendlyName} (Primary)"
         : FriendlyName;
 
     public override string ToString() => DisplayName;

@@ -35,7 +35,7 @@ public static class DisplayService
 
     public static readonly IReadOnlyList<ResolutionPreset> DefaultPresets =
     [
-        new(1920, 1080, "Chuẩn gốc"),
+        new(1920, 1080, "Native"),
         new(1568, 1080, "Valorant (True Stretched)"),
         new(1600, 1080, "Valorant (True Stretched)"),
         new(1680, 1050, "Valorant (True Stretched)"),
@@ -122,7 +122,7 @@ public static class DisplayService
             {
                 Success = false,
                 ErrorCode = DISP_CHANGE_FAILED,
-                Message = "Không thể đọc cấu hình màn hình hiện tại từ Windows."
+                Message = "Unable to read current display settings from Windows."
             };
         }
 
@@ -145,7 +145,7 @@ public static class DisplayService
             {
                 Success = true,
                 ErrorCode = code,
-                Message = $"Đã đổi sang {width}x{height} @ {refreshRate}Hz."
+                Message = $"Switched to {width}x{height} @ {refreshRate}Hz."
             };
         }
 
@@ -159,13 +159,13 @@ public static class DisplayService
 
     private static string TranslateErrorCode(int code, int width, int height, int hz) => code switch
     {
-        DISP_CHANGE_RESTART => $"Cần khởi động lại máy để áp dụng {width}x{height} @ {hz}Hz.",
-        DISP_CHANGE_BADMODE => $"Màn hình/GPU không hỗ trợ chế độ {width}x{height} @ {hz}Hz. Hãy kiểm tra lại trong NVIDIA Control Panel / AMD Adrenalin.",
-        DISP_CHANGE_NOTUPDATED => "Không thể lưu cấu hình màn hình vào Windows Registry.",
-        DISP_CHANGE_BADFLAGS => "Cờ cấu hình ChangeDisplaySettingsEx không hợp lệ.",
-        DISP_CHANGE_BADPARAM => "Tham số đổi độ phân giải không hợp lệ.",
-        DISP_CHANGE_BADDUALVIEW => "Không thể đổi độ phân giải do giới hạn chế độ DualView.",
-        _ => $"Không thể đổi sang {width}x{height} @ {hz}Hz (mã lỗi: {code})."
+        DISP_CHANGE_RESTART => $"A restart is required to apply {width}x{height} @ {hz}Hz.",
+        DISP_CHANGE_BADMODE => $"The display/GPU does not support {width}x{height} @ {hz}Hz. Please check NVIDIA Control Panel / AMD Adrenalin.",
+        DISP_CHANGE_NOTUPDATED => "Unable to write display settings to the Windows Registry.",
+        DISP_CHANGE_BADFLAGS => "Invalid ChangeDisplaySettingsEx flags.",
+        DISP_CHANGE_BADPARAM => "Invalid display mode parameter.",
+        DISP_CHANGE_BADDUALVIEW => "Unable to change resolution due to DualView restrictions.",
+        _ => $"Failed to switch to {width}x{height} @ {hz}Hz (error code: {code})."
     };
 
     private static string GetFriendlyMonitorName(string deviceName, string fallbackAdapterName)

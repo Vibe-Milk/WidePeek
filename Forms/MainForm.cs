@@ -61,7 +61,7 @@ public sealed class MainForm : Form
 
         var monitorLabel = new Label
         {
-            Text = "Màn hình:",
+            Text = "Display:",
             Location = new Point(16, 14),
             Size = new Size(68, 24),
             ForeColor = TextMuted,
@@ -81,7 +81,7 @@ public sealed class MainForm : Form
 
         _currentStatusLabel = new Label
         {
-            Text = "Hiện tại: --",
+            Text = "Current: --",
             Location = new Point(16, 45),
             Size = new Size(508, 22),
             ForeColor = AccentColor,
@@ -100,7 +100,7 @@ public sealed class MainForm : Form
 
         _autoCloseCheckBox = new CheckBox
         {
-            Text = "Tự động đóng app sau khi đổi",
+            Text = "Auto-close after switching",
             Checked = _config.AutoCloseAfterSwitch,
             Location = new Point(16, 16),
             Size = new Size(250, 24),
@@ -115,7 +115,7 @@ public sealed class MainForm : Form
 
         _addPresetButton = new Button
         {
-            Text = "+ Tự ghim thêm",
+            Text = "+ Pin Custom",
             Location = new Point(386, 12),
             Size = new Size(138, 32),
             FlatStyle = FlatStyle.Flat,
@@ -198,14 +198,14 @@ public sealed class MainForm : Form
     {
         if (_selectedMonitor is null)
         {
-            _currentStatusLabel.Text = "Hiện tại: Không tìm thấy màn hình khả dụng.";
+            _currentStatusLabel.Text = "Current: No active monitor found.";
             _presetsPanel.Controls.Clear();
             return;
         }
 
         var current = DisplayService.GetCurrentMode(_selectedMonitor.DeviceName);
         _selectedMonitor = _selectedMonitor with { CurrentMode = current };
-        _currentStatusLabel.Text = $"Hiện tại: {current.Width}x{current.Height} @ {current.RefreshRate}Hz";
+        _currentStatusLabel.Text = $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz";
 
         _supportedModes = DisplayService.GetSupportedModesWithMaxHz(_selectedMonitor.DeviceName);
         _supportedByKey = _supportedModes.ToDictionary(m => m.ResolutionKey, StringComparer.OrdinalIgnoreCase);
@@ -232,7 +232,7 @@ public sealed class MainForm : Form
         if (_config.CustomPresets.Count > 0)
         {
             var customSection = CreateGroupSection(
-                "Đã ghim thêm (chuột phải để bỏ ghim)",
+                "Pinned Custom (right-click to unpin)",
                 _config.CustomPresets.Select(p => (p.Width, p.Height, IsCustom: true)),
                 currentMode);
             _presetsPanel.Controls.Add(customSection);
@@ -304,25 +304,25 @@ public sealed class MainForm : Form
                 _toolTip.SetToolTip(
                     btn,
                     isActive
-                        ? $"Đang dùng: {bestMode.DisplayLabel}"
-                        : $"Nhấn để đổi sang {bestMode.DisplayLabel}");
+                        ? $"Active: {bestMode.DisplayLabel}"
+                        : $"Click to switch to {bestMode.DisplayLabel}");
             }
             else
             {
                 btn.Enabled = false;
-                btn.Text = $"{key}\n(Chưa hỗ trợ)";
+                btn.Text = $"{key}\n(Not supported)";
                 btn.Font = new Font("Segoe UI", 8.0f);
                 btn.BackColor = DisabledBg;
                 btn.ForeColor = Color.FromArgb(110, 114, 128);
                 btn.FlatAppearance.BorderColor = Color.FromArgb(44, 46, 56);
                 btn.FlatAppearance.BorderSize = 1;
-                _toolTip.SetToolTip(btn, "Chưa tạo trong NVIDIA/AMD");
+                _toolTip.SetToolTip(btn, "Not created in NVIDIA/AMD");
             }
 
             if (isCustom)
             {
                 var menu = new ContextMenuStrip();
-                var removeItem = new ToolStripMenuItem($"Bỏ ghim {key}");
+                var removeItem = new ToolStripMenuItem($"Unpin {key}");
                 removeItem.Click += (_, _) =>
                 {
                     _config.CustomPresets.RemoveAll(p => p.Width == width && p.Height == height);
@@ -355,7 +355,7 @@ public sealed class MainForm : Form
         {
             MessageBox.Show(
                 result.Message,
-                "WidePeek - Không thể đổi độ phân giải",
+                "WidePeek - Failed to Change Resolution",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
             return;

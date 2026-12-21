@@ -31,7 +31,7 @@ public sealed class AddPresetDialog : Form
         _builtInKeys = new HashSet<string>(builtInKeys, StringComparer.OrdinalIgnoreCase);
         _customPresets = customPresets;
 
-        Text = "Tự ghim thêm độ phân giải";
+        Text = "Pin Custom Resolution";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -43,7 +43,7 @@ public sealed class AddPresetDialog : Form
 
         var header = new Label
         {
-            Text = $"Màn hình: {monitorName}",
+            Text = $"Display: {monitorName}",
             Location = new Point(16, 14),
             Size = new Size(388, 22),
             ForeColor = TextMuted,
@@ -57,7 +57,7 @@ public sealed class AddPresetDialog : Form
             BackColor = SurfaceColor,
             ForeColor = TextPrimary,
             BorderStyle = BorderStyle.FixedSingle,
-            PlaceholderText = "Tìm độ phân giải (vd: 2560, 1440, 1280)..."
+            PlaceholderText = "Search resolution (e.g. 2560, 1440, 1280)..."
         };
         _searchBox.TextChanged += (_, _) => PopulateList();
 
@@ -73,15 +73,15 @@ public sealed class AddPresetDialog : Form
             ForeColor = TextPrimary,
             BorderStyle = BorderStyle.FixedSingle
         };
-        _listView.Columns.Add("Độ phân giải", 170);
+        _listView.Columns.Add("Resolution", 170);
         _listView.Columns.Add("Max Hz", 85);
-        _listView.Columns.Add("Trạng thái", 110);
+        _listView.Columns.Add("Status", 110);
         _listView.SelectedIndexChanged += (_, _) => UpdateActionButton();
         _listView.DoubleClick += (_, _) => PerformAction();
 
         _hintLabel = new Label
         {
-            Text = "Chọn một độ phân giải để ghim hoặc bỏ ghim khỏi màn hình chính.",
+            Text = "Select a resolution to pin or unpin it on the main screen.",
             Location = new Point(16, 366),
             Size = new Size(388, 20),
             ForeColor = TextMuted,
@@ -90,7 +90,7 @@ public sealed class AddPresetDialog : Form
 
         _actionButton = new Button
         {
-            Text = "Ghim thêm",
+            Text = "Pin",
             Location = new Point(182, 394),
             Size = new Size(128, 32),
             FlatStyle = FlatStyle.Flat,
@@ -105,7 +105,7 @@ public sealed class AddPresetDialog : Form
 
         var closeButton = new Button
         {
-            Text = "Đóng",
+            Text = "Close",
             Location = new Point(318, 394),
             Size = new Size(86, 32),
             FlatStyle = FlatStyle.Flat,
@@ -140,7 +140,7 @@ public sealed class AddPresetDialog : Form
             bool isBuiltIn = _builtInKeys.Contains(mode.ResolutionKey);
             bool isCustom = _customPresets.Any(p => p.Width == mode.Width && p.Height == mode.Height);
 
-            string status = isBuiltIn ? "Có sẵn" : isCustom ? "Đã ghim" : "";
+            string status = isBuiltIn ? "Built-in" : isCustom ? "Pinned" : "";
             var item = new ListViewItem(mode.ResolutionKey)
             {
                 Tag = mode
@@ -165,7 +165,7 @@ public sealed class AddPresetDialog : Form
         if (_listView.SelectedItems.Count == 0)
         {
             _actionButton.Enabled = false;
-            _actionButton.Text = "Ghim thêm";
+            _actionButton.Text = "Pin";
             _actionButton.BackColor = Color.FromArgb(55, 60, 72);
             _actionButton.ForeColor = TextMuted;
             return;
@@ -175,10 +175,10 @@ public sealed class AddPresetDialog : Form
         if (_builtInKeys.Contains(mode.ResolutionKey))
         {
             _actionButton.Enabled = false;
-            _actionButton.Text = "Đã có sẵn";
+            _actionButton.Text = "Built-in";
             _actionButton.BackColor = Color.FromArgb(55, 60, 72);
             _actionButton.ForeColor = TextMuted;
-            _hintLabel.Text = $"{mode.ResolutionKey} đã nằm trong danh sách preset mặc định.";
+            _hintLabel.Text = $"{mode.ResolutionKey} is already included in the default presets.";
             return;
         }
 
@@ -186,17 +186,17 @@ public sealed class AddPresetDialog : Form
         _actionButton.Enabled = true;
         if (isCustom)
         {
-            _actionButton.Text = "Bỏ ghim";
+            _actionButton.Text = "Unpin";
             _actionButton.BackColor = DangerColor;
             _actionButton.ForeColor = Color.White;
-            _hintLabel.Text = $"Nhấn \"Bỏ ghim\" để xoá {mode.ResolutionKey} khỏi màn hình chính.";
+            _hintLabel.Text = $"Click \"Unpin\" to remove {mode.ResolutionKey} from the main screen.";
         }
         else
         {
-            _actionButton.Text = "Ghim thêm";
+            _actionButton.Text = "Pin";
             _actionButton.BackColor = AccentColor;
             _actionButton.ForeColor = Color.FromArgb(14, 18, 26);
-            _hintLabel.Text = $"Sẽ ghim {mode.DisplayLabel} vào màn hình chính.";
+            _hintLabel.Text = $"Pin {mode.DisplayLabel} to the main screen.";
         }
     }
 
