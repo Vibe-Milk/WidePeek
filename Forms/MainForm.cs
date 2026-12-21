@@ -330,13 +330,16 @@ public sealed class MainForm : Form
             }
             else
             {
-                btn.Enabled = false;
+                btn.Enabled = true;
+                btn.Cursor = Cursors.No;
                 btn.Text = $"{key}\n(Not supported)";
-                btn.Font = new Font("Segoe UI", 8.5f);
+                btn.Font = new Font("Segoe UI", 8.8f, FontStyle.Regular);
                 btn.BackColor = DisabledBg;
-                btn.ForeColor = Color.FromArgb(148, 156, 176);
-                btn.FlatAppearance.BorderColor = Color.FromArgb(68, 74, 92);
+                btn.ForeColor = Color.FromArgb(190, 198, 218);
+                btn.FlatAppearance.BorderColor = Color.FromArgb(74, 82, 102);
                 btn.FlatAppearance.BorderSize = 1;
+                btn.FlatAppearance.MouseOverBackColor = DisabledBg;
+                btn.FlatAppearance.MouseDownBackColor = DisabledBg;
                 _toolTip.SetToolTip(btn, "Not created in NVIDIA/AMD");
             }
 
