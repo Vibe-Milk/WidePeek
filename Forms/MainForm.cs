@@ -566,23 +566,31 @@ public sealed class MainForm : Form
         _presetsPanel.SuspendLayout();
         _presetsPanel.Controls.Clear();
 
-        // Built-in grouped presets
-        foreach (var group in DisplayService.DefaultPresets.GroupBy(p => p.Group))
-        {
-            bool isNativeGroup = string.Equals(group.Key, "Native", StringComparison.OrdinalIgnoreCase);
-            var section = CreateGroupSection(
-                group.Key,
-                group.Select(p => (p.Width, p.Height, IsCustom: false, IsNative: isNativeGroup)),
-                currentMode);
-            _presetsPanel.Controls.Add(section);
-        }
+        // Built-in presets (Native + ordered Stretched/Custom presets without redundant game labels)
+        var nativePresets = DisplayService.DefaultPresets
+            .Where(p => string.Equals(p.Group, "Native", StringComparison.OrdinalIgnoreCase))
+            .Select(p => (p.Width, p.Height, IsCustom: false, IsNative: true));
+
+        var otherPresets = DisplayService.DefaultPresets
+            .Where(p => !string.Equals(p.Group, "Native", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(p => p.Width)
+            .ThenByDescending(p => p.Height)
+            .Select(p => (p.Width, p.Height, IsCustom: false, IsNative: false));
+
+        _presetsPanel.Controls.Add(CreateGroupSection(
+            "Resolutions",
+            nativePresets.Concat(otherPresets),
+            currentMode));
 
         // Custom pinned presets
         if (_config.CustomPresets.Count > 0)
         {
             var customSection = CreateGroupSection(
                 "Pinned Custom (right-click to unpin)",
-                _config.CustomPresets.Select(p => (p.Width, p.Height, IsCustom: true, IsNative: false)),
+                _config.CustomPresets
+                    .OrderByDescending(p => p.Width)
+                    .ThenByDescending(p => p.Height)
+                    .Select(p => (p.Width, p.Height, IsCustom: true, IsNative: false)),
                 currentMode);
             _presetsPanel.Controls.Add(customSection);
         }

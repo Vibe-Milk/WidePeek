@@ -36,12 +36,11 @@ public static class DisplayService
     public static readonly IReadOnlyList<ResolutionPreset> DefaultPresets =
     [
         new(1920, 1080, "Native"),
-        new(1568, 1080, "Valorant (True Stretched)"),
-        new(1600, 1080, "Valorant (True Stretched)"),
-        new(1680, 1050, "Valorant (True Stretched)"),
-        new(1280, 960, "CS2 (4:3 / 5:4)"),
-        new(1440, 1080, "CS2 (4:3 / 5:4)"),
-        new(1280, 1024, "CS2 (4:3 / 5:4)")
+        new(1680, 1050, "Presets"),
+        new(1568, 1080, "Presets"),
+        new(1440, 1080, "Presets"),
+        new(1280, 1024, "Presets"),
+        new(1280, 960, "Presets")
     ];
 
     public static List<MonitorInfo> GetMonitors()
