@@ -626,7 +626,7 @@ public sealed class MainForm : Form
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = true,
             AutoSize = true,
-            MaximumSize = new Size(516, 0),
+            MaximumSize = new Size(526, 0),
             Margin = new Padding(0)
         };
 
@@ -642,11 +642,11 @@ public sealed class MainForm : Form
 
             var btn = new Button
             {
-                Width = 162,
-                Height = 46,
+                Width = 160,
+                Height = 52,
                 FlatStyle = FlatStyle.Flat,
-                Margin = new Padding(0, 0, 10, 8),
-                Font = new Font("Segoe UI", 9.8f, isActive ? FontStyle.Bold : FontStyle.Regular),
+                Margin = new Padding(0, 0, 14, 12),
+                Font = new Font("Segoe UI", 10.8f, isActive ? FontStyle.Bold : FontStyle.Regular),
                 TextAlign = ContentAlignment.MiddleCenter
             };
 
