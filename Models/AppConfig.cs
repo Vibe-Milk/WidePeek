@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace WidePeek.Models;
 
 public sealed class AppConfig
@@ -27,6 +29,9 @@ public sealed class AppConfig
     public List<CustomPresetItem>? PinnedPresets { get; set; }
 
     public List<CustomPresetItem> CustomPresets { get; set; } = [];
+
+    [JsonIgnore]
+    public bool NeedsNativePresetSeed { get; set; }
 }
 
 public sealed class CustomPresetItem

@@ -33,10 +33,25 @@ public static class ConfigService
         }
     }
 
-    public static List<CustomPresetItem> CreateDefaultPinnedPresets() =>
-        DisplayService.DefaultPresets
-            .Select(p => new CustomPresetItem { Width = p.Width, Height = p.Height })
-            .ToList();
+    public static List<CustomPresetItem> CreateDefaultPinnedPresets((int Width, int Height)? nativeResolution = null)
+    {
+        var list = new List<CustomPresetItem>();
+
+        if (nativeResolution is { Width: > 0, Height: > 0 } native)
+        {
+            list.Add(new CustomPresetItem { Width = native.Width, Height = native.Height });
+        }
+
+        foreach (var preset in DisplayService.DefaultPresets)
+        {
+            if (!list.Any(p => p.Width == preset.Width && p.Height == preset.Height))
+            {
+                list.Add(new CustomPresetItem { Width = preset.Width, Height = preset.Height });
+            }
+        }
+
+        return list;
+    }
 
     private static AppConfig EnsurePinnedPresets(AppConfig config)
     {
@@ -55,6 +70,7 @@ public static class ConfigService
 
             config.PinnedPresets = merged;
             config.CustomPresets = [];
+            config.NeedsNativePresetSeed = true;
         }
         else
         {

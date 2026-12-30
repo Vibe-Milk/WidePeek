@@ -4,9 +4,9 @@ A lightweight, clean Windows desktop utility (C# WinForms, `.NET 8.0`) to quickl
 
 ## Features
 
-- **Curated FPS Presets & Refresh Rate Control:**
-  - **Native:** `1920x1080`
-  - **Stretched Presets:** `1680x1050`, `1568x1080`, `1440x1080`, `1280x1024`, `1280x960`
+- **Curated FPS Presets, Auto Native Detection (1080p / 2K / 4K), & Refresh Rate Control:**
+  - **Auto Native Resolution:** Automatically detects your monitor's true physical native resolution (e.g. `1920x1080`, `2560x1440`, `3440x1440`, `3840x2160`) and pins it at the top on first launch.
+  - **Stretched Presets:** `1680x1050`, `1568x1080`, `1440x1080`, `1280x1024`, `1280x960` (plus pin any 2K/4K stretched resolution via **`Manage Presets`**).
   - **Auto Max Hz & Hz Selector:** Automatically picks the highest supported refresh rate (`Max (Auto)`), or lock a preferred refresh rate via the top-bar **`Hz:`** dropdown, **`Max Hz`** quick button, or right-clicking any preset button.
 - **Custom Pinning & Smart Auto-Sizing (`Manage Presets`):**
   - Unified pinned resolution grid — preloaded with 6 FPS defaults, and **any** preset (including defaults) can be unpinned via right-click (`Unpin`) or inside **`Manage Presets`**.

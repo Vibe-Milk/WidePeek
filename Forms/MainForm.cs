@@ -56,6 +56,7 @@ public sealed class MainForm : Form
     private MonitorInfo? _selectedMonitor;
     private Dictionary<string, DisplayModeInfo> _supportedByKey = new(StringComparer.OrdinalIgnoreCase);
     private List<DisplayModeInfo> _supportedModes = [];
+    private (int Width, int Height) _selectedNativeResolution = (1920, 1080);
     private bool _suppressMonitorEvent;
     private bool _suppressHzEvent;
     private bool _suppressTrueStretchedEvent;
@@ -485,6 +486,18 @@ public sealed class MainForm : Form
 
         _supportedModes = DisplayService.GetSupportedModesWithMaxHz(_selectedMonitor.DeviceName);
         _supportedByKey = _supportedModes.ToDictionary(m => m.ResolutionKey, StringComparer.OrdinalIgnoreCase);
+        _selectedNativeResolution = DisplayService.GetNativeResolution(_selectedMonitor.DeviceName, _supportedModes);
+
+        if (_config.NeedsNativePresetSeed)
+        {
+            _config.NeedsNativePresetSeed = false;
+            var (natW, natH) = _selectedNativeResolution;
+            if (natW > 0 && natH > 0 && !PinnedPresets.Any(p => p.Width == natW && p.Height == natH))
+            {
+                PinnedPresets.Insert(0, new CustomPresetItem { Width = natW, Height = natH });
+            }
+            ConfigService.Save(_config);
+        }
 
         PopulateHzCombo(current);
         UpdateStatusAndRevertUi(current);
@@ -672,6 +685,9 @@ public sealed class MainForm : Form
         {
             return width == _stretchState.OriginalWidth && height == _stretchState.OriginalHeight;
         }
+
+        if (_selectedNativeResolution is { Width: > 0, Height: > 0 })
+            return width == _selectedNativeResolution.Width && height == _selectedNativeResolution.Height;
 
         return DisplayService.IsDefaultNativeResolution(width, height);
     }
@@ -1156,13 +1172,15 @@ public sealed class MainForm : Form
                     !string.IsNullOrWhiteSpace(_config.LastStretchedResolution) &&
                     string.Equals($"{targetW}x{targetH}", _config.LastStretchedResolution, StringComparison.OrdinalIgnoreCase);
 
-                // If Original was missing or captured while already stretched, fall back to the monitor's highest resolution.
+                // If Original was missing or captured while already stretched, fall back to the monitor's physical native resolution.
                 if (targetW <= 0 || targetH <= 0 || originalMatchesStretched)
                 {
-                    var nativeMode = supported
-                        .OrderByDescending(m => (long)m.Width * m.Height)
-                        .ThenByDescending(m => m.RefreshRate)
-                        .FirstOrDefault();
+                    var (natW, natH) = DisplayService.GetNativeResolution(deviceName, supported);
+                    var nativeMode = supported.FirstOrDefault(m => m.Width == natW && m.Height == natH)
+                                     ?? supported
+                                         .OrderByDescending(m => (long)m.Width * m.Height)
+                                         .ThenByDescending(m => m.RefreshRate)
+                                         .FirstOrDefault();
 
                     if (nativeMode is not null)
                     {
@@ -1381,7 +1399,8 @@ public sealed class MainForm : Form
         using var dialog = new AddPresetDialog(
             _selectedMonitor.DisplayName,
             _supportedModes,
-            PinnedPresets);
+            PinnedPresets,
+            _selectedNativeResolution);
 
         dialog.ShowDialog(this);
         if (dialog.Changed)

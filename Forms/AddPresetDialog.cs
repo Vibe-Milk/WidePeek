@@ -15,6 +15,7 @@ public sealed class AddPresetDialog : Form
 
     private readonly List<ModeEntry> _allEntries;
     private readonly List<CustomPresetItem> _pinnedPresets;
+    private readonly (int Width, int Height) _nativeResolution;
     private readonly TextBox _searchBox;
     private readonly ListView _listView;
     private readonly Button _actionButton;
@@ -31,10 +32,12 @@ public sealed class AddPresetDialog : Form
     public AddPresetDialog(
         string monitorName,
         IReadOnlyList<DisplayModeInfo> supportedModes,
-        List<CustomPresetItem> pinnedPresets)
+        List<CustomPresetItem> pinnedPresets,
+        (int Width, int Height) nativeResolution)
     {
         _pinnedPresets = pinnedPresets;
-        _allEntries = BuildModeEntries(supportedModes, pinnedPresets);
+        _nativeResolution = nativeResolution;
+        _allEntries = BuildModeEntries(supportedModes, pinnedPresets, nativeResolution);
 
         Text = "Manage Pinned Resolutions";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -144,13 +147,20 @@ public sealed class AddPresetDialog : Form
 
     private static List<ModeEntry> BuildModeEntries(
         IReadOnlyList<DisplayModeInfo> supportedModes,
-        List<CustomPresetItem> pinnedPresets)
+        List<CustomPresetItem> pinnedPresets,
+        (int Width, int Height) nativeResolution)
     {
         var byKey = new Dictionary<(int Width, int Height), ModeEntry>();
 
         foreach (var mode in supportedModes)
         {
             byKey[(mode.Width, mode.Height)] = new ModeEntry(mode.Width, mode.Height, mode.RefreshRate, IsSupported: true);
+        }
+
+        if (nativeResolution is { Width: > 0, Height: > 0 })
+        {
+            byKey.TryAdd((nativeResolution.Width, nativeResolution.Height),
+                new ModeEntry(nativeResolution.Width, nativeResolution.Height, 0, IsSupported: false));
         }
 
         foreach (var def in DisplayService.DefaultPresets)
@@ -281,9 +291,9 @@ public sealed class AddPresetDialog : Form
     private void ResetDefaults()
     {
         _pinnedPresets.Clear();
-        _pinnedPresets.AddRange(ConfigService.CreateDefaultPinnedPresets());
+        _pinnedPresets.AddRange(ConfigService.CreateDefaultPinnedPresets(_nativeResolution));
         Changed = true;
         PopulateList();
-        _hintLabel.Text = "Restored the 6 default resolution presets.";
+        _hintLabel.Text = "Restored default resolution presets for this display.";
     }
 }
