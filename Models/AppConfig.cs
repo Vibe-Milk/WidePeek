@@ -12,6 +12,8 @@ public sealed class AppConfig
 
     public bool AutoRevertOnValorantExit { get; set; } = false;
 
+    public bool AutoDisableMonitorOnValorantLaunch { get; set; } = false;
+
     public bool AutoApplyOnValorantLaunch { get; set; } = false;
 
     public bool ShowNotifications { get; set; } = true;
@@ -21,6 +23,8 @@ public sealed class AppConfig
     public string? LastStretchedResolution { get; set; }
 
     public int? PreferredRefreshRate { get; set; }
+
+    public List<CustomPresetItem>? PinnedPresets { get; set; }
 
     public List<CustomPresetItem> CustomPresets { get; set; } = [];
 }

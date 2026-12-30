@@ -43,6 +43,12 @@ public static class DisplayService
         new(1280, 960, "Presets")
     ];
 
+    public static bool IsDefaultNativeResolution(int width, int height) =>
+        DefaultPresets.Any(p =>
+            string.Equals(p.Group, "Native", StringComparison.OrdinalIgnoreCase) &&
+            p.Width == width &&
+            p.Height == height);
+
     public static List<MonitorInfo> GetMonitors()
     {
         var monitors = new List<MonitorInfo>();
