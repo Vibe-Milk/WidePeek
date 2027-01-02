@@ -20,6 +20,10 @@ public sealed class AddPresetDialog : Form
     private readonly ListView _listView;
     private readonly Button _actionButton;
     private readonly Label _hintLabel;
+    private readonly Font _dialogFont = new("Segoe UI", 10f);
+    private readonly Font _hintFont = new("Segoe UI", 8.5f);
+    private readonly Font _resetFont = new("Segoe UI", 9f);
+    private readonly Font _actionFont = new("Segoe UI", 9.5f, FontStyle.Bold);
 
     public bool Changed { get; private set; }
 
@@ -39,6 +43,8 @@ public sealed class AddPresetDialog : Form
         _nativeResolution = nativeResolution;
         _allEntries = BuildModeEntries(supportedModes, pinnedPresets, nativeResolution);
 
+        SuspendLayout();
+
         Text = "Manage Pinned Resolutions";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -47,7 +53,7 @@ public sealed class AddPresetDialog : Form
         ClientSize = new Size(440, 460);
         BackColor = BgColor;
         ForeColor = TextPrimary;
-        Font = new Font("Segoe UI", 10f);
+        Font = _dialogFont;
 
         var header = new Label
         {
@@ -81,9 +87,6 @@ public sealed class AddPresetDialog : Form
             ForeColor = TextPrimary,
             BorderStyle = BorderStyle.FixedSingle
         };
-        _listView.Columns.Add("Resolution", 175);
-        _listView.Columns.Add("Max Hz", 95);
-        _listView.Columns.Add("Status", 110);
         _listView.SelectedIndexChanged += (_, _) => UpdateActionButton();
         _listView.DoubleClick += (_, _) => PerformAction();
 
@@ -93,7 +96,7 @@ public sealed class AddPresetDialog : Form
             Location = new Point(16, 366),
             Size = new Size(408, 20),
             ForeColor = TextMuted,
-            Font = new Font("Segoe UI", 8.5f)
+            Font = _hintFont
         };
 
         var resetButton = new Button
@@ -104,7 +107,7 @@ public sealed class AddPresetDialog : Form
             FlatStyle = FlatStyle.Flat,
             BackColor = SurfaceColor,
             ForeColor = TextPrimary,
-            Font = new Font("Segoe UI", 9f),
+            Font = _resetFont,
             Cursor = Cursors.Hand
         };
         resetButton.FlatAppearance.BorderColor = Color.FromArgb(92, 102, 126);
@@ -118,7 +121,7 @@ public sealed class AddPresetDialog : Form
             FlatStyle = FlatStyle.Flat,
             BackColor = AccentColor,
             ForeColor = Color.FromArgb(14, 18, 26),
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+            Font = _actionFont,
             Cursor = Cursors.Hand,
             Enabled = false
         };
@@ -142,7 +145,31 @@ public sealed class AddPresetDialog : Form
         AcceptButton = _actionButton;
         CancelButton = closeButton;
 
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ResumeLayout(performLayout: false);
+        PerformAutoScale();
+
+        _listView.Columns.Add("Resolution", Dpi(175));
+        _listView.Columns.Add("Max Hz", Dpi(95));
+        _listView.Columns.Add("Status", Dpi(110));
+
         PopulateList();
+    }
+
+    private int Dpi(int px) => (int)Math.Round(px * (DeviceDpi / 96.0));
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _dialogFont.Dispose();
+            _hintFont.Dispose();
+            _resetFont.Dispose();
+            _actionFont.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     private static List<ModeEntry> BuildModeEntries(

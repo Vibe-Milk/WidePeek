@@ -63,19 +63,33 @@ public sealed class MainForm : Form
     private bool _allowExit;
     private bool _shownTrayHint;
     private bool _wasValorantRunning;
+    private bool _notifiedValorantStillRunning;
     private bool _isReverting;
 
     public MainForm()
     {
         _config = ConfigService.Load();
+        bool configNormalized = false;
         if (_config.AutoApplyOnValorantLaunch)
         {
             _config.AutoApplyOnValorantLaunch = false;
+            configNormalized = true;
+        }
+        if ((_config.AutoDisableMonitorOnValorantLaunch || _config.AutoRevertOnValorantExit) &&
+            !_config.MinimizeToTrayOnClose)
+        {
+            _config.MinimizeToTrayOnClose = true;
+            configNormalized = true;
+        }
+        if (configNormalized)
+        {
             ConfigService.Save(_config);
         }
 
         _stretchState = StateService.Load();
         ReconcileStretchState();
+
+        SuspendLayout();
 
         Text = "WidePeek";
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -251,7 +265,7 @@ public sealed class MainForm : Form
 
         _autoDisableMonitorValorantCheckBox = new CheckBox
         {
-            Text = "Auto-disable main monitor on Valorant launch",
+            Text = "Auto-disable monitor on Valorant launch",
             Checked = _config.AutoDisableMonitorOnValorantLaunch,
             Location = new Point(18, 45),
             Size = new Size(372, 31),
@@ -262,11 +276,16 @@ public sealed class MainForm : Form
         _autoDisableMonitorValorantCheckBox.CheckedChanged += (_, _) =>
         {
             _config.AutoDisableMonitorOnValorantLaunch = _autoDisableMonitorValorantCheckBox.Checked;
+            if (_autoDisableMonitorValorantCheckBox.Checked && !_config.MinimizeToTrayOnClose)
+            {
+                if (_minimizeToTrayCheckBox is not null)
+                    _minimizeToTrayCheckBox.Checked = true;
+            }
             ConfigService.Save(_config);
-            UpdateValorantWatcher();
+            UpdateValorantWatcher(allowAlreadyRunning: true, forceRecheckRunning: _autoDisableMonitorValorantCheckBox.Checked);
             UpdateAutoNoteStyle();
         };
-        _toolTip.SetToolTip(_autoDisableMonitorValorantCheckBox, "Requires WidePeek to remain open or minimized to the system tray.");
+        _toolTip.SetToolTip(_autoDisableMonitorValorantCheckBox, "Automatically turns on 'Minimize to tray on close'. Disables the selected Display when Valorant is launched (or already running).");
 
         _autoRevertValorantCheckBox = new CheckBox
         {
@@ -281,6 +300,11 @@ public sealed class MainForm : Form
         _autoRevertValorantCheckBox.CheckedChanged += (_, _) =>
         {
             _config.AutoRevertOnValorantExit = _autoRevertValorantCheckBox.Checked;
+            if (_autoRevertValorantCheckBox.Checked && !_config.MinimizeToTrayOnClose)
+            {
+                if (_minimizeToTrayCheckBox is not null)
+                    _minimizeToTrayCheckBox.Checked = true;
+            }
             ConfigService.Save(_config);
             UpdateValorantWatcher();
             UpdateAutoNoteStyle();
@@ -346,6 +370,15 @@ public sealed class MainForm : Form
         _minimizeToTrayCheckBox.CheckedChanged += (_, _) =>
         {
             _config.MinimizeToTrayOnClose = _minimizeToTrayCheckBox.Checked;
+            if (!_minimizeToTrayCheckBox.Checked)
+            {
+                if (_autoDisableMonitorValorantCheckBox.Checked)
+                    _autoDisableMonitorValorantCheckBox.Checked = false;
+                if (_autoRevertValorantCheckBox.Checked)
+                    _autoRevertValorantCheckBox.Checked = false;
+                if (_autoApplyValorantCheckBox.Checked)
+                    _autoApplyValorantCheckBox.Checked = false;
+            }
             ConfigService.Save(_config);
             UpdateAutoNoteStyle();
         };
@@ -356,7 +389,7 @@ public sealed class MainForm : Form
             Text = "Show tray notifications",
             Checked = _config.ShowNotifications,
             Location = new Point(272, 177),
-            Size = new Size(236, 31),
+            Size = new Size(268, 31),
             ForeColor = TextPrimary,
             Font = new Font("Segoe UI", 11.2f),
             Cursor = Cursors.Hand
@@ -421,9 +454,29 @@ public sealed class MainForm : Form
         Controls.Add(_bottomPanel);
         Controls.Add(_topPanel);
 
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ResumeLayout(performLayout: false);
+        PerformAutoScale();
+
         LoadMonitors();
         UpdateValorantWatcher();
         SystemEvents.DisplaySettingsChanged += OnSystemDisplaySettingsChanged;
+    }
+
+    private int Dpi(int px) => (int)Math.Round(px * (DeviceDpi / 96.0));
+
+    private bool IsSelectedMonitorStretched =>
+        _stretchState.IsStretched &&
+        _selectedMonitor is not null &&
+        (string.IsNullOrWhiteSpace(_stretchState.DeviceName) ||
+         string.Equals(_selectedMonitor.DeviceName, _stretchState.DeviceName, StringComparison.OrdinalIgnoreCase));
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        if (_selectedMonitor is not null)
+            RefreshSelectedMonitor();
     }
 
     private void LoadMonitors()
@@ -585,20 +638,37 @@ public sealed class MainForm : Form
 
         if (_stretchState.IsStretched)
         {
-            _currentStatusLabel.ForeColor = StretchedStatusColor;
-            _currentStatusLabel.Text = belowMaxHz && maxMode is not null
-                ? $"Stretched @ {current.RefreshRate}Hz (Max: {maxMode.RefreshRate}Hz)"
-                : $"True Stretched (Original: {_stretchState.OriginalWidth}x{_stretchState.OriginalHeight} @ {_stretchState.OriginalRefreshRate}Hz)";
-
             _revertButton.Cursor = Cursors.Hand;
             _revertButton.BackColor = RevertBg;
             _revertButton.ForeColor = Color.White;
             _revertButton.FlatAppearance.BorderColor = Color.FromArgb(255, 160, 148);
             _revertButton.FlatAppearance.MouseOverBackColor = RevertHover;
             _revertButton.FlatAppearance.MouseDownBackColor = RevertBg;
-            _toolTip.SetToolTip(
-                _revertButton,
-                $"Re-enable monitor and restore {_stretchState.OriginalWidth}x{_stretchState.OriginalHeight} @ {_stretchState.OriginalRefreshRate}Hz");
+
+            bool originalWasStretched =
+                !string.IsNullOrWhiteSpace(_config.LastStretchedResolution) &&
+                string.Equals($"{_stretchState.OriginalWidth}x{_stretchState.OriginalHeight}", _config.LastStretchedResolution, StringComparison.OrdinalIgnoreCase);
+
+            string restoreLabel = (!originalWasStretched && _stretchState.OriginalWidth > 0 && _stretchState.OriginalHeight > 0)
+                ? $"{_stretchState.OriginalWidth}x{_stretchState.OriginalHeight} @ {_stretchState.OriginalRefreshRate}Hz"
+                : $"{_selectedNativeResolution.Width}x{_selectedNativeResolution.Height}";
+
+            _toolTip.SetToolTip(_revertButton, $"Re-enable monitor and restore {restoreLabel}");
+
+            if (IsSelectedMonitorStretched)
+            {
+                _currentStatusLabel.ForeColor = StretchedStatusColor;
+                _currentStatusLabel.Text = belowMaxHz && maxMode is not null
+                    ? $"Stretched @ {current.RefreshRate}Hz (Max: {maxMode.RefreshRate}Hz)"
+                    : $"True Stretched (Original: {restoreLabel})";
+            }
+            else
+            {
+                _currentStatusLabel.ForeColor = belowMaxHz ? StretchedStatusColor : AccentColor;
+                _currentStatusLabel.Text = belowMaxHz && maxMode is not null
+                    ? $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz (Max: {maxMode.RefreshRate}Hz)"
+                    : $"Current: {current.Width}x{current.Height} @ {current.RefreshRate}Hz";
+            }
         }
         else
         {
@@ -679,11 +749,16 @@ public sealed class MainForm : Form
 
     private bool IsNativeResolution(int width, int height)
     {
-        if (_stretchState.IsStretched &&
+        if (IsSelectedMonitorStretched &&
             _stretchState.OriginalWidth > 0 &&
             _stretchState.OriginalHeight > 0)
         {
-            return width == _stretchState.OriginalWidth && height == _stretchState.OriginalHeight;
+            bool originalWasStretched =
+                !string.IsNullOrWhiteSpace(_config.LastStretchedResolution) &&
+                string.Equals($"{_stretchState.OriginalWidth}x{_stretchState.OriginalHeight}", _config.LastStretchedResolution, StringComparison.OrdinalIgnoreCase);
+
+            if (!originalWasStretched)
+                return width == _stretchState.OriginalWidth && height == _stretchState.OriginalHeight;
         }
 
         if (_selectedNativeResolution is { Width: > 0, Height: > 0 })
@@ -725,11 +800,12 @@ public sealed class MainForm : Form
         ClearPresetsPanel();
 
         var pinnedList = GetOrderedPinnedPresets();
-        int baseAvailableWidth = Math.Max(300, ClientSize.Width - _presetsPanel.Padding.Horizontal);
+        int minWidth = Dpi(300);
+        int baseAvailableWidth = Math.Max(minWidth, ClientSize.Width - _presetsPanel.Padding.Horizontal);
 
         Control section;
         int maxVisibleRows = 4;
-        int rowHeight = 60;
+        int rowHeight = Dpi(60);
         bool needsScroll = false;
 
         if (pinnedList.Count == 0)
@@ -743,7 +819,7 @@ public sealed class MainForm : Form
             int rowCount = (pinnedList.Count + columns - 1) / columns;
             needsScroll = rowCount > maxVisibleRows;
             int gridWidth = needsScroll
-                ? Math.Max(300, baseAvailableWidth - SystemInformation.VerticalScrollBarWidth)
+                ? Math.Max(minWidth, baseAvailableWidth - SystemInformation.VerticalScrollBarWidth)
                 : baseAvailableWidth;
 
             section = CreateGroupSection(
@@ -751,7 +827,8 @@ public sealed class MainForm : Form
                 pinnedList,
                 currentMode,
                 gridWidth,
-                columns);
+                columns,
+                rowHeight);
             _presetsPanel.Controls.Add(section);
         }
 
@@ -766,9 +843,9 @@ public sealed class MainForm : Form
             ? section.Height
             : section.GetPreferredSize(new Size(ClientSize.Width - _presetsPanel.Padding.Horizontal, 0)).Height;
 
-        int desiredPresetsHeight = _presetsPanel.Padding.Vertical + contentHeight + 4;
-        int maxPresetsHeight = _presetsPanel.Padding.Vertical + (maxVisibleRows * rowHeight) + 34;
-        int targetPresetsHeight = Math.Clamp(desiredPresetsHeight, 92, maxPresetsHeight);
+        int desiredPresetsHeight = _presetsPanel.Padding.Vertical + contentHeight + Dpi(4);
+        int maxPresetsHeight = _presetsPanel.Padding.Vertical + (maxVisibleRows * rowHeight) + Dpi(34);
+        int targetPresetsHeight = Math.Clamp(desiredPresetsHeight, Dpi(92), maxPresetsHeight);
         int targetClientHeight = _topPanel.Height + _bottomPanel.Height + targetPresetsHeight;
 
         if (WindowState == FormWindowState.Normal && Math.Abs(ClientSize.Height - targetClientHeight) > 1)
@@ -781,7 +858,7 @@ public sealed class MainForm : Form
     {
         var panel = new Panel
         {
-            Size = new Size(width, 64),
+            Size = new Size(width, Dpi(64)),
             Margin = new Padding(0),
             BackColor = SurfaceColor
         };
@@ -803,7 +880,8 @@ public sealed class MainForm : Form
         IReadOnlyList<(int Width, int Height, bool IsNative)> presets,
         DisplayModeInfo currentMode,
         int gridWidth,
-        int columns)
+        int columns,
+        int rowHeight)
     {
         int rowCount = Math.Max(1, (presets.Count + columns - 1) / columns);
 
@@ -822,7 +900,7 @@ public sealed class MainForm : Form
             ForeColor = TextMuted,
             Font = _groupTitleFont,
             AutoSize = true,
-            Margin = new Padding(2, 0, 0, 6)
+            Margin = new Padding(Dpi(2), 0, 0, Dpi(6))
         };
         container.Controls.Add(label);
 
@@ -831,7 +909,7 @@ public sealed class MainForm : Form
             ColumnCount = columns,
             RowCount = rowCount,
             Width = gridWidth,
-            Height = rowCount * 60,
+            Height = rowCount * rowHeight,
             Margin = new Padding(0),
             Padding = new Padding(0),
             BackColor = BgColor
@@ -841,7 +919,10 @@ public sealed class MainForm : Form
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / columns));
 
         for (int r = 0; r < rowCount; r++)
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 60f));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, rowHeight));
+
+        int sideGap = Dpi(5);
+        int bottomGap = Dpi(10);
 
         for (int i = 0; i < presets.Count; i++)
         {
@@ -852,14 +933,14 @@ public sealed class MainForm : Form
             string key = $"{width}x{height}";
             bool isSupported = _supportedByKey.TryGetValue(key, out var bestMode);
 
-            int leftMargin = col == 0 ? 0 : 5;
-            int rightMargin = col == columns - 1 ? 0 : 5;
+            int leftMargin = col == 0 ? 0 : sideGap;
+            int rightMargin = col == columns - 1 ? 0 : sideGap;
 
             var btn = new Button
             {
                 Dock = DockStyle.Fill,
                 FlatStyle = FlatStyle.Flat,
-                Margin = new Padding(leftMargin, 0, rightMargin, 10),
+                Margin = new Padding(leftMargin, 0, rightMargin, bottomGap),
                 TextAlign = ContentAlignment.MiddleCenter
             };
 
@@ -1056,7 +1137,7 @@ public sealed class MainForm : Form
             return;
         }
 
-        MessageBox.Show(message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        MessageBox.Show(this, message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private void ApplyResolution(DisplayModeInfo mode, bool isNativePreset, bool skipConfirm = false)
@@ -1064,7 +1145,11 @@ public sealed class MainForm : Form
         if (_selectedMonitor is null)
             return;
 
-        bool useTrueStretched = _config.EnableTrueStretched && !isNativePreset;
+        bool autoDisableNow = !isNativePreset &&
+                              !_stretchState.IsStretched &&
+                              _config.AutoDisableMonitorOnValorantLaunch &&
+                              IsValorantRunning();
+        bool useTrueStretched = (_config.EnableTrueStretched || autoDisableNow) && !isNativePreset;
 
         if (_config.ConfirmBeforeSwitch && !skipConfirm)
         {
@@ -1089,6 +1174,18 @@ public sealed class MainForm : Form
                 RefreshSelectedMonitor();
                 return;
             }
+
+            if (!_trueStretchedCheckBox.Checked || !_config.EnableTrueStretched)
+            {
+                _suppressTrueStretchedEvent = true;
+                _trueStretchedCheckBox.Checked = true;
+                _suppressTrueStretchedEvent = false;
+                _config.EnableTrueStretched = true;
+                ConfigService.Save(_config);
+            }
+
+            if (autoDisableNow)
+                _wasValorantRunning = true;
         }
 
         var result = DisplayService.ApplyMode(
@@ -1159,11 +1256,20 @@ public sealed class MainForm : Form
 
                 // Wait for Windows to finish re-enumerating the monitor PnP device before changing resolution.
                 Thread.Sleep(600);
+
+                var refreshedMonitors = DisplayService.GetMonitors();
+                var matchedMonitor = refreshedMonitors.FirstOrDefault(m =>
+                    string.Equals(
+                        MonitorDeviceService.ExtractInstanceId(m.DeviceId),
+                        _stretchState.PnPInstanceId,
+                        StringComparison.OrdinalIgnoreCase));
+                if (matchedMonitor is not null)
+                    deviceName = matchedMonitor.DeviceName;
             }
 
             int targetW = _stretchState.OriginalWidth;
             int targetH = _stretchState.OriginalHeight;
-            int targetHz = _stretchState.OriginalRefreshRate;
+            int desiredHz = _stretchState.OriginalRefreshRate;
 
             if (!string.IsNullOrWhiteSpace(deviceName))
             {
@@ -1171,10 +1277,12 @@ public sealed class MainForm : Form
                 bool originalMatchesStretched =
                     !string.IsNullOrWhiteSpace(_config.LastStretchedResolution) &&
                     string.Equals($"{targetW}x{targetH}", _config.LastStretchedResolution, StringComparison.OrdinalIgnoreCase);
+                bool useAutoMaxHz = false;
 
                 // If Original was missing or captured while already stretched, fall back to the monitor's physical native resolution.
                 if (targetW <= 0 || targetH <= 0 || originalMatchesStretched)
                 {
+                    useAutoMaxHz = true;
                     var (natW, natH) = DisplayService.GetNativeResolution(deviceName, supported);
                     var nativeMode = supported.FirstOrDefault(m => m.Width == natW && m.Height == natH)
                                      ?? supported
@@ -1186,39 +1294,66 @@ public sealed class MainForm : Form
                     {
                         targetW = nativeMode.Width;
                         targetH = nativeMode.Height;
-                        targetHz = nativeMode.RefreshRate;
+                        desiredHz = nativeMode.RefreshRate;
                     }
                 }
-                else if (targetHz <= 0)
+                else if (desiredHz <= 0)
                 {
+                    useAutoMaxHz = true;
                     var match = supported.FirstOrDefault(m => m.Width == targetW && m.Height == targetH);
                     if (match is not null)
-                        targetHz = match.RefreshRate;
+                        desiredHz = match.RefreshRate;
                 }
 
-                if (targetW > 0 && targetH > 0 && targetHz > 0)
+                if (targetW > 0 && targetH > 0 && desiredHz > 0)
                 {
                     DisplayChangeResult? lastResult = null;
                     bool verified = false;
+                    const int maxAttempts = 5;
 
-                    for (int attempt = 0; attempt < 5; attempt++)
+                    for (int attempt = 0; attempt < maxAttempts; attempt++)
                     {
-                        lastResult = DisplayService.ApplyMode(deviceName, targetW, targetH, targetHz);
-                        if (!lastResult.Success)
+                        if (useAutoMaxHz)
+                        {
+                            var latestMatch = DisplayService.GetSupportedModesWithMaxHz(deviceName)
+                                .FirstOrDefault(m => m.Width == targetW && m.Height == targetH);
+                            if (latestMatch is not null && latestMatch.RefreshRate > desiredHz)
+                                desiredHz = latestMatch.RefreshRate;
+                        }
+
+                        int attemptHz = desiredHz;
+                        lastResult = DisplayService.ApplyMode(deviceName, targetW, targetH, attemptHz);
+
+                        // Only drop to a lower fallback Hz on the final attempt so slow EDID re-init does not lock the display at 60Hz.
+                        if (!lastResult.Success && attempt == maxAttempts - 1)
                         {
                             var fallbackMatch = DisplayService.GetSupportedModesWithMaxHz(deviceName)
                                 .FirstOrDefault(m => m.Width == targetW && m.Height == targetH);
-                            if (fallbackMatch is not null && fallbackMatch.RefreshRate != targetHz)
+                            if (fallbackMatch is not null && fallbackMatch.RefreshRate != attemptHz)
                             {
-                                targetHz = fallbackMatch.RefreshRate;
-                                lastResult = DisplayService.ApplyMode(deviceName, targetW, targetH, targetHz);
+                                attemptHz = fallbackMatch.RefreshRate;
+                                lastResult = DisplayService.ApplyMode(deviceName, targetW, targetH, attemptHz);
                             }
                         }
 
-                        // Let Windows settle and verify PnP re-init did not revert the mode back to stretched.
+                        // Let Windows settle and verify PnP re-init did not revert the mode or cap the refresh rate.
                         Thread.Sleep(350);
                         var actual = DisplayService.GetCurrentMode(deviceName);
-                        if (actual.Width == targetW && actual.Height == targetH)
+
+                        if (useAutoMaxHz)
+                        {
+                            var afterSleepMatch = DisplayService.GetSupportedModesWithMaxHz(deviceName)
+                                .FirstOrDefault(m => m.Width == targetW && m.Height == targetH);
+                            if (afterSleepMatch is not null && afterSleepMatch.RefreshRate > desiredHz)
+                            {
+                                desiredHz = afterSleepMatch.RefreshRate;
+                                continue;
+                            }
+                        }
+
+                        if (actual.Width == targetW &&
+                            actual.Height == targetH &&
+                            (actual.RefreshRate == attemptHz || attempt == maxAttempts - 1))
                         {
                             verified = true;
                             break;
@@ -1248,7 +1383,7 @@ public sealed class MainForm : Form
                 ConfigService.Save(_config);
             }
 
-            UpdateValorantWatcher();
+            UpdateValorantWatcher(allowAlreadyRunning: false);
             LoadMonitors();
         }
         finally
@@ -1276,7 +1411,7 @@ public sealed class MainForm : Form
         }
     }
 
-    private void UpdateValorantWatcher()
+    private void UpdateValorantWatcher(bool allowAlreadyRunning = true, bool forceRecheckRunning = false)
     {
         bool watchExit = _config.AutoRevertOnValorantExit && _stretchState.IsStretched;
         bool watchDisable = _config.AutoDisableMonitorOnValorantLaunch && !_stretchState.IsStretched;
@@ -1290,15 +1425,28 @@ public sealed class MainForm : Form
             _valorantTimer.Interval = 3000;
             if (!_valorantTimer.Enabled)
             {
-                _wasValorantRunning = IsValorantRunning();
+                _wasValorantRunning = (allowAlreadyRunning && watchDisable) ? false : IsValorantRunning();
+                _notifiedValorantStillRunning = false;
                 _valorantTimer.Start();
+            }
+            else if (!allowAlreadyRunning)
+            {
+                _wasValorantRunning = IsValorantRunning();
+                _notifiedValorantStillRunning = false;
+            }
+            else if (forceRecheckRunning && watchDisable)
+            {
+                _wasValorantRunning = false;
+                _notifiedValorantStillRunning = false;
             }
         }
         else
         {
             _valorantTimer.Stop();
             _wasValorantRunning = false;
+            _notifiedValorantStillRunning = false;
         }
+        UpdateAutoNoteStyle();
     }
 
     private void OnValorantTimerTick(object? sender, EventArgs e)
@@ -1308,14 +1456,16 @@ public sealed class MainForm : Form
         if (!_wasValorantRunning && isRunning)
         {
             _wasValorantRunning = true;
+            _notifiedValorantStillRunning = false;
 
             if (_config.AutoDisableMonitorOnValorantLaunch && !_stretchState.IsStretched)
             {
                 if (_monitors.Count == 0)
                     _monitors = DisplayService.GetMonitors();
 
-                var primaryMonitor = _monitors.FirstOrDefault(m => m.IsPrimary) ?? _selectedMonitor;
-                if (primaryMonitor is not null && TryEnableTrueStretched(primaryMonitor, silentErrors: true))
+                var targetMonitor = _selectedMonitor ?? _monitors.FirstOrDefault(m => m.IsPrimary);
+                bool silentErrors = !Visible || WindowState == FormWindowState.Minimized;
+                if (targetMonitor is not null && TryEnableTrueStretched(targetMonitor, silentErrors))
                 {
                     _suppressTrueStretchedEvent = true;
                     _trueStretchedCheckBox.Checked = true;
@@ -1330,7 +1480,7 @@ public sealed class MainForm : Form
                         _notifyIcon.ShowBalloonTip(
                             2500,
                             "WidePeek",
-                            $"Valorant launched — disabled {primaryMonitor.DisplayName}.",
+                            $"Valorant launched — disabled {targetMonitor.DisplayName}.",
                             ToolTipIcon.Info);
                     }
                 }
@@ -1355,12 +1505,20 @@ public sealed class MainForm : Form
                         ToolTipIcon.Info);
                 }
             }
+            UpdateAutoNoteStyle();
             return;
+        }
+
+        if (_wasValorantRunning && isRunning && _stretchState.IsStretched && _config.AutoRevertOnValorantExit && !_notifiedValorantStillRunning)
+        {
+            _notifiedValorantStillRunning = true;
+            UpdateAutoNoteStyle();
         }
 
         if (_wasValorantRunning && !isRunning)
         {
             _wasValorantRunning = false;
+            _notifiedValorantStillRunning = false;
 
             if (_config.AutoRevertOnValorantExit && _stretchState.IsStretched)
             {
@@ -1379,6 +1537,7 @@ public sealed class MainForm : Form
             {
                 UpdateValorantWatcher();
             }
+            UpdateAutoNoteStyle();
         }
     }
 
@@ -1507,6 +1666,14 @@ public sealed class MainForm : Form
         if (_autoModeNoteLabel is null)
             return;
 
+        if (_stretchState.IsStretched && _config.AutoRevertOnValorantExit && _wasValorantRunning)
+        {
+            _autoModeNoteLabel.Text = "Valorant is still running in background — auto-revert paused until it exits.";
+            _autoModeNoteLabel.ForeColor = StretchedStatusColor;
+            return;
+        }
+
+        _autoModeNoteLabel.Text = "Note: Auto options only work while WidePeek is open or in tray (exiting stops them).";
         bool hasAutoValorant = _config.AutoDisableMonitorOnValorantLaunch || _config.AutoRevertOnValorantExit;
         bool warnWillExit = hasAutoValorant && !_config.MinimizeToTrayOnClose;
         _autoModeNoteLabel.ForeColor = warnWillExit ? StretchedStatusColor : TextMuted;
@@ -1533,6 +1700,25 @@ public sealed class MainForm : Form
             e.Cancel = true;
             HideToTray();
             return;
+        }
+
+        if (_stretchState.IsStretched && _config.AutoRevertOnValorantExit)
+        {
+            if (IsValorantRunning())
+            {
+                if (e.CloseReason == CloseReason.UserClosing)
+                {
+                    MessageBox.Show(
+                        "Valorant is still running in the background — skipping auto-revert.\nTrue Stretched will stay active until you revert or exit Valorant.",
+                        "WidePeek - Valorant Still Running",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+            }
+            else
+            {
+                RevertTrueStretched();
+            }
         }
 
         base.OnFormClosing(e);
